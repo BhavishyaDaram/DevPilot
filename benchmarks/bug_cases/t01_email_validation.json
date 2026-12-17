@@ -1,0 +1,19 @@
+{
+  "id": "t01_email_validation",
+  "title": "validate_email accepts addresses with an empty local part or a domain without a dot",
+  "category": "input_validation",
+  "difficulty": "easy",
+  "issue_title": "validate_email accepts addresses with an empty local part or a domain without a dot",
+  "issue_body": "`validate_email` returns True for `user@`, `@example.com` and `a@b`. An address must have exactly one `@`, a non-empty local part, and a domain that contains a dot and neither starts nor ends with one. Surrounding whitespace is ignored. Non-string input must return False.",
+  "acceptance_criteria": [
+    "'user@' and '@example.com' are rejected",
+    "'a@b' (no dot in domain) is rejected",
+    "'a@.com' and 'a@b.' are rejected",
+    "valid addresses are still accepted"
+  ],
+  "relevant_files": [
+    "accounts/validators.py"
+  ],
+  "expected_behavior": "`validate_email` returns True for `user@`, `@example.com` and `a@b`. An address must have exactly one `@`, a non-empty local part, and a domain that contains a dot and neither starts nor ends with one. Surrounding whitespace is ignored. Non-string input must return False.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

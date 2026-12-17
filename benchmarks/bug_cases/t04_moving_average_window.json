@@ -1,0 +1,18 @@
+{
+  "id": "t04_moving_average_window",
+  "title": "moving_average drops the final window",
+  "category": "off_by_one",
+  "difficulty": "medium",
+  "issue_title": "moving_average drops the final window",
+  "issue_body": "`moving_average([1, 2, 3, 4], 2)` returns `[1.5, 2.5]` but should return `[1.5, 2.5, 3.5]`: every full sliding window must be averaged, including the one that ends at the last element. `window < 1` raises `ValueError`; if there are fewer values than the window the result is `[]`.",
+  "acceptance_criteria": [
+    "last full window is included",
+    "window equal to len(values) yields one average",
+    "window < 1 raises ValueError"
+  ],
+  "relevant_files": [
+    "stats/windows.py"
+  ],
+  "expected_behavior": "`moving_average([1, 2, 3, 4], 2)` returns `[1.5, 2.5]` but should return `[1.5, 2.5, 3.5]`: every full sliding window must be averaged, including the one that ends at the last element. `window < 1` raises `ValueError`; if there are fewer values than the window the result is `[]`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

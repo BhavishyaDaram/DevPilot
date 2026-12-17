@@ -1,0 +1,18 @@
+{
+  "id": "t08_retry_connection",
+  "title": "fetch_with_retry never retries",
+  "category": "exception_handling",
+  "difficulty": "medium",
+  "issue_title": "fetch_with_retry never retries",
+  "issue_body": "`fetch_with_retry(fn, retries=2)` should call `fn()` and, when it raises `ConnectionError`, call it again, up to `retries` additional times (so at most `retries + 1` calls). If every call fails, re-raise the last `ConnectionError`. Any other exception type must propagate immediately without a retry. Currently the first `ConnectionError` escapes.",
+  "acceptance_criteria": [
+    "retries on ConnectionError up to `retries` extra times",
+    "re-raises after exhausting retries",
+    "other exceptions are not retried"
+  ],
+  "relevant_files": [
+    "netutil/retry.py"
+  ],
+  "expected_behavior": "`fetch_with_retry(fn, retries=2)` should call `fn()` and, when it raises `ConnectionError`, call it again, up to `retries` additional times (so at most `retries + 1` calls). If every call fails, re-raise the last `ConnectionError`. Any other exception type must propagate immediately without a retry. Currently the first `ConnectionError` escapes.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

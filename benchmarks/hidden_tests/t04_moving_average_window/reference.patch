@@ -1,0 +1,8 @@
+--- a/stats/windows.py
++++ b/stats/windows.py
+@@ -2,4 +2,4 @@
+     """Average of every full sliding window."""
+     if window < 1:
+         raise ValueError("window must be >= 1")
+-    return [sum(values[i:i + window]) / window for i in range(len(values) - window)]
++    return [sum(values[i:i + window]) / window for i in range(len(values) - window + 1)]

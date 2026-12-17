@@ -1,0 +1,19 @@
+{
+  "id": "t10_get_item_status",
+  "title": "get_item returns 500 for unknown and malformed ids",
+  "category": "api_status_codes",
+  "difficulty": "medium",
+  "issue_title": "get_item returns 500 for unknown and malformed ids",
+  "issue_body": "`get_item(item_id, db)` returns `(status, body)`. An id that is not an integer (e.g. `'abc'` or `None`) must return `400`. An integer id that is not in `db` must return `404` with an error body. Genuine unexpected failures while reading the db must still return `500`. Right now every failure is a `500`.",
+  "acceptance_criteria": [
+    "400 for non-integer ids",
+    "404 for missing items",
+    "500 only for unexpected errors",
+    "existing items still return 200"
+  ],
+  "relevant_files": [
+    "api/items.py"
+  ],
+  "expected_behavior": "`get_item(item_id, db)` returns `(status, body)`. An id that is not an integer (e.g. `'abc'` or `None`) must return `400`. An integer id that is not in `db` must return `404` with an error body. Genuine unexpected failures while reading the db must still return `500`. Right now every failure is a `500`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

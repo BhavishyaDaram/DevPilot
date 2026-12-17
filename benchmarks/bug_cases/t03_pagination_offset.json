@@ -1,0 +1,18 @@
+{
+  "id": "t03_pagination_offset",
+  "title": "get_page skips the first page of results",
+  "category": "off_by_one",
+  "difficulty": "easy",
+  "issue_title": "get_page skips the first page of results",
+  "issue_body": "Pages are 1-indexed: `get_page(items, 1, 10)` must return the first 10 items. Right now page 1 returns items 11-20. `page` and `per_page` below 1 raise `ValueError`. A page past the end returns an empty list.",
+  "acceptance_criteria": [
+    "page 1 returns the first per_page items",
+    "the last partial page is returned",
+    "pages past the end return []"
+  ],
+  "relevant_files": [
+    "pager/pagination.py"
+  ],
+  "expected_behavior": "Pages are 1-indexed: `get_page(items, 1, 10)` must return the first 10 items. Right now page 1 returns items 11-20. `page` and `per_page` below 1 raise `ValueError`. A page past the end returns an empty list.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

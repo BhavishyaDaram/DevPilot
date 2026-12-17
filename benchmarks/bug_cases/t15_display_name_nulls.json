@@ -1,0 +1,18 @@
+{
+  "id": "t15_display_name_nulls",
+  "title": "display_name crashes when optional profile fields are missing or None",
+  "category": "null_checks",
+  "difficulty": "easy",
+  "issue_title": "display_name crashes when optional profile fields are missing or None",
+  "issue_body": "`display_name(user)` returns the nickname if it is set (non-blank), otherwise `'First Last'` built from whichever of `first`/`last` are present and non-blank, otherwise `'Anonymous'`. `user` may be `None` or `{}`, and any key may be missing or `None`. Today a missing `nickname` key raises `KeyError` and `None` names render as `'None None'`.",
+  "acceptance_criteria": [
+    "missing keys do not raise",
+    "None values are ignored",
+    "falls back to 'Anonymous'"
+  ],
+  "relevant_files": [
+    "users/profile.py"
+  ],
+  "expected_behavior": "`display_name(user)` returns the nickname if it is set (non-blank), otherwise `'First Last'` built from whichever of `first`/`last` are present and non-blank, otherwise `'Anonymous'`. `user` may be `None` or `{}`, and any key may be missing or `None`. Today a missing `nickname` key raises `KeyError` and `None` names render as `'None None'`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

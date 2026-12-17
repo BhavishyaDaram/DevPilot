@@ -1,0 +1,8 @@
+--- a/release/versions.py
++++ b/release/versions.py
+@@ -4,4 +4,4 @@
+ 
+ def sort_versions(versions):
+     """Sort dotted numeric version strings oldest to newest."""
+-    return sorted(versions)
++    return sorted(versions, key=_key)

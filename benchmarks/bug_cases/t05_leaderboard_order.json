@@ -1,0 +1,17 @@
+{
+  "id": "t05_leaderboard_order",
+  "title": "rank returns the leaderboard lowest score first",
+  "category": "sorting",
+  "difficulty": "easy",
+  "issue_title": "rank returns the leaderboard lowest score first",
+  "issue_body": "`rank(players)` takes `(name, score)` pairs and must return them highest score first. Players with equal scores are ordered by name, A to Z. Currently the order is ascending by score.",
+  "acceptance_criteria": [
+    "highest score first",
+    "ties broken by name ascending"
+  ],
+  "relevant_files": [
+    "game/leaderboard.py"
+  ],
+  "expected_behavior": "`rank(players)` takes `(name, score)` pairs and must return them highest score first. Players with equal scores are ordered by name, A to Z. Currently the order is ascending by score.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

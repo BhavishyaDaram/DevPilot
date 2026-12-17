@@ -1,0 +1,11 @@
+--- a/orders/pricing.py
++++ b/orders/pricing.py
+@@ -15,6 +15,6 @@
+     subtotal = sum((Decimal(str(i["price"])) * i["qty"] for i in items), Decimal("0"))
+     discount = subtotal * Decimal("0.10") if coupon == "SAVE10" else Decimal("0")
+     net = subtotal - discount
+-    shipping = Decimal("0") if subtotal >= FREE_SHIPPING_THRESHOLD else SHIPPING
+-    total = net + subtotal * TAX_RATE + shipping
++    shipping = Decimal("0") if net >= FREE_SHIPPING_THRESHOLD else SHIPPING
++    total = net + net * TAX_RATE + shipping
+     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

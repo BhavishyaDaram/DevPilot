@@ -1,0 +1,18 @@
+{
+  "id": "t20_loyalty_points",
+  "title": "points_for_purchase applies the 200+ bonus after the tier multiplier and rounds instead of flooring",
+  "category": "business_logic",
+  "difficulty": "hard",
+  "issue_title": "points_for_purchase applies the 200+ bonus after the tier multiplier and rounds instead of flooring",
+  "issue_body": "Points = whole dollars spent (floor of the amount). Purchases of 200 or more add a 50-point bonus BEFORE the tier multiplier is applied. Then multiply by the tier multiplier (bronze 1, silver 1.25, gold 1.5, platinum 2) and FLOOR the result. Unknown tiers raise `ValueError`. Example: gold, 200 spent -> (200 + 50) * 1.5 = 375, but we return 350; silver, 99.99 spent -> 123, but we return 124.",
+  "acceptance_criteria": [
+    "bonus applied before multiplier",
+    "result floored not rounded",
+    "unknown tier raises ValueError"
+  ],
+  "relevant_files": [
+    "loyalty/points.py"
+  ],
+  "expected_behavior": "Points = whole dollars spent (floor of the amount). Purchases of 200 or more add a 50-point bonus BEFORE the tier multiplier is applied. Then multiply by the tier multiplier (bronze 1, silver 1.25, gold 1.5, platinum 2) and FLOOR the result. Unknown tiers raise `ValueError`. Example: gold, 200 spent -> (200 + 50) * 1.5 = 375, but we return 350; silver, 99.99 spent -> 123, but we return 124.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

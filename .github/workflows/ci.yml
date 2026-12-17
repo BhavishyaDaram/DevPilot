@@ -1,0 +1,53 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: devpilot, POSTGRES_PASSWORD: devpilot, POSTGRES_DB: devpilot_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U devpilot -d devpilot_test" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      # a DISPOSABLE database whose name contains "test": the PostgreSQL/pgvector contract tests wipe its schema
+      DEVPILOT_TEST_DATABASE_URL: postgresql://devpilot:devpilot@localhost:5432/devpilot_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r backend/requirements.txt
+      - name: Backend tests (unit + PostgreSQL/pgvector contract + FastAPI)
+        working-directory: backend
+        run: python -m unittest discover -s tests -t . -p "test_*.py" -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: npm install
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+
+  sandbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: docker build -t devpilot-python-sandbox:3.11 -f infra/docker/python-sandbox.Dockerfile infra/docker
+      - name: Real Docker isolation tests (no network, non-root, read-only rootfs, timeout, memory limit)
+        working-directory: backend
+        run: python -m unittest tests.test_sandbox_docker_integration -v
+      - name: Validate the benchmark inside the sandbox
+        working-directory: backend
+        run: python -m app.evaluation.cli validate --executor docker

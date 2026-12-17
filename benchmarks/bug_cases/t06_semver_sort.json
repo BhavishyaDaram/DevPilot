@@ -1,0 +1,18 @@
+{
+  "id": "t06_semver_sort",
+  "title": "sort_versions orders 1.10.0 before 1.2.0",
+  "category": "sorting",
+  "difficulty": "hard",
+  "issue_title": "sort_versions orders 1.10.0 before 1.2.0",
+  "issue_body": "`sort_versions` sorts dotted numeric version strings oldest to newest, but it compares them as text, so `1.10.0` sorts before `1.2.0`. Compare each dot-separated part as an integer. A shorter version that is a prefix of a longer one is older (`1.2` < `1.2.1`). A part that is not an integer raises `ValueError`.",
+  "acceptance_criteria": [
+    "numeric comparison of each part",
+    "prefix versions sort first",
+    "non-numeric parts raise ValueError"
+  ],
+  "relevant_files": [
+    "release/versions.py"
+  ],
+  "expected_behavior": "`sort_versions` sorts dotted numeric version strings oldest to newest, but it compares them as text, so `1.10.0` sorts before `1.2.0`. Compare each dot-separated part as an integer. A shorter version that is a prefix of a longer one is older (`1.2` < `1.2.1`). A part that is not an integer raises `ValueError`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

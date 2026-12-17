@@ -1,0 +1,18 @@
+{
+  "id": "t17_product_price_filter",
+  "title": "filter_products ignores max_price=0 and excludes products priced exactly at max_price",
+  "category": "filtering",
+  "difficulty": "easy",
+  "issue_title": "filter_products ignores max_price=0 and excludes products priced exactly at max_price",
+  "issue_body": "`filter_products(products, min_price=None, max_price=None, in_stock_only=False)` filters product dicts. Price bounds are inclusive on both ends and `0` is a valid bound (`max_price=0` keeps only free products). `None` means no bound. Currently `max_price=0` is treated as 'no limit' and a product priced exactly at `max_price` is dropped.",
+  "acceptance_criteria": [
+    "max_price is inclusive",
+    "max_price=0 is honoured",
+    "other filters unchanged"
+  ],
+  "relevant_files": [
+    "inventory/filters.py"
+  ],
+  "expected_behavior": "`filter_products(products, min_price=None, max_price=None, in_stock_only=False)` filters product dicts. Price bounds are inclusive on both ends and `0` is a valid bound (`max_price=0` keeps only free products). `None` means no bound. Currently `max_price=0` is treated as 'no limit' and a product priced exactly at `max_price` is dropped.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

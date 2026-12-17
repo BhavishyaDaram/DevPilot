@@ -1,0 +1,3 @@
+# Optional extras (the app runs without them).
+tree-sitter-language-pack>=0.2   # Tree-sitter chunking for JS/TS/Java/Go/Rust/... (Python uses the stdlib `ast`)
+langsmith>=0.1                   # tracing; only traces LangGraph/LangChain runs (WORKFLOW_ENGINE=langgraph)

@@ -1,0 +1,19 @@
+{
+  "id": "t02_age_range",
+  "title": "parse_age accepts negative and absurdly large ages",
+  "category": "input_validation",
+  "difficulty": "medium",
+  "issue_title": "parse_age accepts negative and absurdly large ages",
+  "issue_body": "`parse_age('-5')` and `parse_age('500')` currently succeed. An age must be an integer from 0 to 120 inclusive; anything else raises `ValueError`. Surrounding whitespace is allowed (`' 42 '` -> 42). Non-integer text such as `'abc'` or `'4.5'` also raises `ValueError`.",
+  "acceptance_criteria": [
+    "values below 0 raise ValueError",
+    "values above 120 raise ValueError",
+    "0 and 120 are accepted",
+    "whitespace is trimmed"
+  ],
+  "relevant_files": [
+    "registration/forms.py"
+  ],
+  "expected_behavior": "`parse_age('-5')` and `parse_age('500')` currently succeed. An age must be an integer from 0 to 120 inclusive; anything else raises `ValueError`. Surrounding whitespace is allowed (`' 42 '` -> 42). Non-integer text such as `'abc'` or `'4.5'` also raises `ValueError`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

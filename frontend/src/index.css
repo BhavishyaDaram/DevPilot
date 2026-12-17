@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------- Design tokens (RGB channels so Tailwind can apply opacity) ---------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --base: 11 12 17; --surface: 17 18 25; --raised: 23 25 34; --overlay: 28 30 41;
+  --line: 36 38 50; --line-strong: 52 55 72;
+  --fg: 237 238 243; --muted: 148 152 168; --subtle: 98 102 120;
+  --accent: 129 130 255; --accent-soft: 129 130 255; --accent-fg: 12 12 24;
+  --ok: 52 211 153; --warn: 251 191 36; --bad: 248 113 113; --info: 96 165 250;
+  --shadow-a: .45; --shadow-b: .6; --shadow-hi: 255 255 255;
+  --code-bg: 9 10 14; --add-bg: 52 211 153; --del-bg: 248 113 113;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --base: 246 247 249; --surface: 255 255 255; --raised: 250 250 252; --overlay: 255 255 255;
+  --line: 228 230 236; --line-strong: 208 211 221;
+  --fg: 18 20 29; --muted: 98 104 122; --subtle: 140 146 163;
+  --accent: 79 70 229; --accent-soft: 79 70 229; --accent-fg: 255 255 255;
+  --ok: 5 150 105; --warn: 180 108 4; --bad: 220 38 38; --info: 37 99 235;
+  --shadow-a: .08; --shadow-b: .18; --shadow-hi: 255 255 255;
+  --code-bg: 248 249 251; --add-bg: 16 185 129; --del-bg: 239 68 68;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { font-feature-settings: "cv11", "ss01"; }
+  ::selection { background: rgb(var(--accent) / .3); }
+  :focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 6px; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--line-strong)) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: rgb(var(--line-strong)); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+}
+
+@layer components {
+  .skeleton { position: relative; overflow: hidden; background: rgb(var(--line) / .7); border-radius: 6px; }
+  .skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgb(var(--fg) / .06), transparent); animation: shimmer 1.4s infinite; }
+  .bg-grid { background-image: linear-gradient(rgb(var(--line) / .55) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--line) / .55) 1px, transparent 1px);
+    background-size: 44px 44px; mask-image: radial-gradient(ellipse at center, #000 20%, transparent 75%); -webkit-mask-image: radial-gradient(ellipse at center, #000 20%, transparent 75%); }
+  .text-gradient { background: linear-gradient(120deg, rgb(var(--fg)), rgb(var(--accent))); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hairline { box-shadow: inset 0 0 0 1px rgb(var(--line)); }
+  .code-font { font-family: theme("fontFamily.mono"); font-variant-ligatures: none; }
+}
+
+/* Syntax token colours */
+.tok-kw { color: rgb(167 139 250); } .tok-str { color: rgb(110 210 160); } .tok-num { color: rgb(251 191 36); }
+.tok-com { color: rgb(var(--subtle)); font-style: italic; } .tok-fn { color: rgb(96 165 250); } .tok-ty { color: rgb(244 114 182); }
+:root[data-theme="light"] .tok-kw { color: rgb(109 40 217); } :root[data-theme="light"] .tok-str { color: rgb(4 120 87); }
+:root[data-theme="light"] .tok-num { color: rgb(161 98 7); } :root[data-theme="light"] .tok-fn { color: rgb(29 78 216); } :root[data-theme="light"] .tok-ty { color: rgb(190 24 93); }
+
+/* Respect reduced motion: no decorative or entrance animation, instant transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .skeleton::after { display: none; }
+}

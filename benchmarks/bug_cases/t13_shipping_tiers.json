@@ -1,0 +1,18 @@
+{
+  "id": "t13_shipping_tiers",
+  "title": "shipping_cost charges the wrong tier at exact weight limits",
+  "category": "boundary_conditions",
+  "difficulty": "easy",
+  "issue_title": "shipping_cost charges the wrong tier at exact weight limits",
+  "issue_body": "Tiers are inclusive at the top: up to and including 1 kg costs 5.0, up to and including 5 kg costs 10.0, up to and including 20 kg costs 25.0. Over 20 kg raises `ValueError`, as does a weight of 0 or less. A parcel of exactly 1 kg is currently billed at the 5 kg rate.",
+  "acceptance_criteria": [
+    "1, 5 and 20 kg fall in the lower tier",
+    "just over 20 kg raises ValueError",
+    "0 raises ValueError"
+  ],
+  "relevant_files": [
+    "shop/shipping.py"
+  ],
+  "expected_behavior": "Tiers are inclusive at the top: up to and including 1 kg costs 5.0, up to and including 5 kg costs 10.0, up to and including 20 kg costs 25.0. Over 20 kg raises `ValueError`, as does a weight of 0 or less. A parcel of exactly 1 kg is currently billed at the 5 kg rate.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

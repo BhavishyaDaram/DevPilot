@@ -1,0 +1,11 @@
+--- a/datautil/flatten.py
++++ b/datautil/flatten.py
+@@ -3,7 +3,7 @@
+     flat = {}
+     for key, value in data.items():
+         if isinstance(value, dict):
+-            for sub_key, sub_value in value.items():
++            for sub_key, sub_value in flatten(value, sep).items():
+                 flat[f"{key}{sep}{sub_key}"] = sub_value
+         else:
+             flat[key] = value

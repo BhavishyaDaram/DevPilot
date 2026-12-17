@@ -1,0 +1,18 @@
+{
+  "id": "t07_config_loading",
+  "title": "load_config crashes on a missing or corrupt config file",
+  "category": "exception_handling",
+  "difficulty": "medium",
+  "issue_title": "load_config crashes on a missing or corrupt config file",
+  "issue_body": "`load_config(path, defaults)` should layer a JSON config file over `defaults`. If the file does not exist it must return a copy of `defaults` (never the same object). If the file is not valid JSON it must raise `ConfigError` (already defined in the module) whose message contains the path. The `defaults` argument must never be mutated.",
+  "acceptance_criteria": [
+    "missing file returns defaults copy",
+    "malformed JSON raises ConfigError mentioning the path",
+    "defaults are not mutated"
+  ],
+  "relevant_files": [
+    "config/loader.py"
+  ],
+  "expected_behavior": "`load_config(path, defaults)` should layer a JSON config file over `defaults`. If the file does not exist it must return a copy of `defaults` (never the same object). If the file is not valid JSON it must raise `ConfigError` (already defined in the module) whose message contains the path. The `defaults` argument must never be mutated.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

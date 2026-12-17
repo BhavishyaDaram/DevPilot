@@ -1,0 +1,18 @@
+{
+  "id": "t18_log_filtering",
+  "title": "filter_logs level filter is exact-match and text search is case-sensitive",
+  "category": "filtering",
+  "difficulty": "medium",
+  "issue_title": "filter_logs level filter is exact-match and text search is case-sensitive",
+  "issue_body": "`filter_logs(entries, level=None, since=None, contains=None)` filters dicts with `ts`, `level` and `msg`. `level` is a MINIMUM severity (DEBUG < INFO < WARNING < ERROR), so `level='WARNING'` returns WARNING and ERROR entries. `contains` is a case-insensitive substring match on `msg`. `since` keeps entries whose `ts` is >= since (ISO strings compare lexicographically).",
+  "acceptance_criteria": [
+    "level means minimum severity",
+    "contains is case-insensitive",
+    "filters combine"
+  ],
+  "relevant_files": [
+    "logs/search.py"
+  ],
+  "expected_behavior": "`filter_logs(entries, level=None, since=None, contains=None)` filters dicts with `ts`, `level` and `msg`. `level` is a MINIMUM severity (DEBUG < INFO < WARNING < ERROR), so `level='WARNING'` returns WARNING and ERROR entries. `contains` is a case-insensitive substring match on `msg`. `since` keeps entries whose `ts` is >= since (ISO strings compare lexicographically).",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

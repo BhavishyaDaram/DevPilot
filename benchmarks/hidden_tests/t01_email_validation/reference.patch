@@ -1,0 +1,10 @@
+--- a/accounts/validators.py
++++ b/accounts/validators.py
+@@ -6,4 +6,6 @@
+     if email.count("@") != 1:
+         return False
+     local, domain = email.split("@")
+-    return True
++    if not local or not domain:
++        return False
++    return "." in domain and not domain.startswith(".") and not domain.endswith(".")

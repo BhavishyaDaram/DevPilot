@@ -1,0 +1,14 @@
+# Version ranges only: they were NOT installed/validated in the offline build environment.
+# After your first successful install run `pip freeze > requirements.lock` and pin from that.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+google-genai>=1.0
+psycopg[binary]>=3.2
+langgraph>=0.2
+langchain-core>=0.3
+pytest>=8.0
+httpx>=0.27
+psycopg[binary]
+

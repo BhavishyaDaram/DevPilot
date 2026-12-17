@@ -1,0 +1,18 @@
+{
+  "id": "t12_phone_normalisation",
+  "title": "normalize_phone mangles 11-digit numbers and accepts short ones",
+  "category": "data_transformation",
+  "difficulty": "medium",
+  "issue_title": "normalize_phone mangles 11-digit numbers and accepts short ones",
+  "issue_body": "`normalize_phone(raw)` converts North American numbers to E.164 (`+1XXXXXXXXXX`). Ignore all non-digits. A 10-digit number gets the `+1` prefix. An 11-digit number is valid only if it starts with `1` (that `1` is the country code, not repeated). Anything else raises `ValueError`. Today `'1-415-555-2671'` becomes `+114155552671` and `'555-2671'` is accepted.",
+  "acceptance_criteria": [
+    "11 digits starting with 1 -> +1XXXXXXXXXX",
+    "'+1 415 555 2671' works",
+    "wrong digit counts raise ValueError"
+  ],
+  "relevant_files": [
+    "contacts/phones.py"
+  ],
+  "expected_behavior": "`normalize_phone(raw)` converts North American numbers to E.164 (`+1XXXXXXXXXX`). Ignore all non-digits. A 10-digit number gets the `+1` prefix. An 11-digit number is valid only if it starts with `1` (that `1` is the country code, not repeated). Anything else raises `ValueError`. Today `'1-415-555-2671'` becomes `+114155552671` and `'555-2671'` is accepted.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

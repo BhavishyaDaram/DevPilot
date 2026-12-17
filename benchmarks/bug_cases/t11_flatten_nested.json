@@ -1,0 +1,18 @@
+{
+  "id": "t11_flatten_nested",
+  "title": "flatten only handles two levels of nesting",
+  "category": "data_transformation",
+  "difficulty": "medium",
+  "issue_title": "flatten only handles two levels of nesting",
+  "issue_body": "`flatten({'a': {'b': {'c': 1}}})` should return `{'a.b.c': 1}` but returns `{'a.b': {'c': 1}}`. Nested dicts at any depth must be flattened, joining keys with `sep` (default `'.'`). Non-dict values such as lists are kept as-is. Empty nested dicts produce no keys.",
+  "acceptance_criteria": [
+    "arbitrary depth is flattened",
+    "custom separator is honoured",
+    "non-dict values are untouched"
+  ],
+  "relevant_files": [
+    "datautil/flatten.py"
+  ],
+  "expected_behavior": "`flatten({'a': {'b': {'c': 1}}})` should return `{'a.b.c': 1}` but returns `{'a.b': {'c': 1}}`. Nested dicts at any depth must be flattened, joining keys with `sep` (default `'.'`). Non-dict values such as lists are kept as-is. Empty nested dicts produce no keys.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

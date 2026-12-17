@@ -1,0 +1,16 @@
+--- a/logs/search.py
++++ b/logs/search.py
+@@ -5,11 +5,11 @@
+     """Filter log dicts {'ts','level','msg'}: `level` is a minimum severity, `contains` is case-insensitive."""
+     result = []
+     for e in entries:
+-        if level is not None and e["level"] != level:
++        if level is not None and LEVELS[e["level"]] < LEVELS[level]:
+             continue
+         if since is not None and e["ts"] < since:
+             continue
+-        if contains is not None and contains not in e["msg"]:
++        if contains is not None and contains.lower() not in e["msg"].lower():
+             continue
+         result.append(e)
+     return result

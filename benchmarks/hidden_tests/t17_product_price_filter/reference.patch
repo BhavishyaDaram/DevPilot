@@ -1,0 +1,11 @@
+--- a/inventory/filters.py
++++ b/inventory/filters.py
+@@ -4,7 +4,7 @@
+     for p in products:
+         if min_price is not None and p["price"] < min_price:
+             continue
+-        if max_price and p["price"] >= max_price:
++        if max_price is not None and p["price"] > max_price:
+             continue
+         if in_stock_only and not p.get("in_stock", False):
+             continue

@@ -1,0 +1,18 @@
+--- a/config/loader.py
++++ b/config/loader.py
+@@ -8,8 +8,13 @@
+ def load_config(path, defaults):
+     """Load JSON config from `path`, layered over `defaults`."""
+     config = dict(defaults)
+-    with open(path, encoding="utf-8") as fh:
+-        loaded = json.load(fh)
++    try:
++        with open(path, encoding="utf-8") as fh:
++            loaded = json.load(fh)
++    except FileNotFoundError:
++        return config
++    except json.JSONDecodeError as exc:
++        raise ConfigError(f"invalid JSON in {path}: {exc}") from exc
+     if not isinstance(loaded, dict):
+         raise ConfigError(f"config in {path} must be a JSON object")
+     config.update(loaded)

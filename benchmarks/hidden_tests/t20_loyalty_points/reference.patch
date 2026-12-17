@@ -1,0 +1,12 @@
+--- a/loyalty/points.py
++++ b/loyalty/points.py
+@@ -8,7 +8,7 @@
+     """1 point per whole dollar; +50 for purchases of 200 or more; then the tier multiplier; floor the result."""
+     if tier not in MULTIPLIERS:
+         raise ValueError(f"unknown tier: {tier}")
+-    points = round(math.floor(amount) * MULTIPLIERS[tier])
++    points = math.floor(amount)
+     if amount >= 200:
+         points += 50
+-    return points
++    return math.floor(points * MULTIPLIERS[tier])

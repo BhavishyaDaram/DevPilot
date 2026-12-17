@@ -1,0 +1,13 @@
+--- a/settings/lookup.py
++++ b/settings/lookup.py
+@@ -2,7 +2,7 @@
+     """Look up a dotted path such as 'db.pool.size'; return `default` when any step is missing."""
+     current = data
+     for key in path.split("."):
+-        current = current.get(key)
+-        if current is None:
++        if not isinstance(current, dict) or key not in current:
+             return default
+-    return current or default
++        current = current[key]
++    return current

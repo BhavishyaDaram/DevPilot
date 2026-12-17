@@ -1,0 +1,18 @@
+{
+  "id": "t09_create_user_status",
+  "title": "create_user returns 200 for every outcome",
+  "category": "api_status_codes",
+  "difficulty": "easy",
+  "issue_title": "create_user returns 200 for every outcome",
+  "issue_body": "`create_user(payload, store)` returns `(status, body)`. A successful creation must return `201` with the stored user, and a duplicate email must return `409` with an error body and leave the store unchanged. A missing/empty email already returns `400`. Both the created and duplicate cases currently return `200`.",
+  "acceptance_criteria": [
+    "201 on creation",
+    "409 on duplicate email, store unchanged",
+    "400 on missing email still works"
+  ],
+  "relevant_files": [
+    "api/handlers.py"
+  ],
+  "expected_behavior": "`create_user(payload, store)` returns `(status, body)`. A successful creation must return `201` with the stored user, and a duplicate email must return `409` with an error body and leave the store unchanged. A missing/empty email already returns `400`. Both the created and duplicate cases currently return `200`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

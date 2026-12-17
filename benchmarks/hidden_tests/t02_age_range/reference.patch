@@ -1,0 +1,9 @@
+--- a/registration/forms.py
++++ b/registration/forms.py
+@@ -1,4 +1,6 @@
+ def parse_age(value):
+     """Parse a user supplied age; must be an integer between 0 and 120 inclusive."""
+     age = int(str(value).strip())
++    if age < 0 or age > 120:
++        raise ValueError("age out of range")
+     return age

@@ -1,0 +1,11 @@
+--- a/api/handlers.py
++++ b/api/handlers.py
+@@ -4,6 +4,6 @@
+     if not email:
+         return 400, {"error": "email is required"}
+     if email in store:
+-        return 200, {"error": "user already exists"}
++        return 409, {"error": "user already exists"}
+     store[email] = {"email": email, "name": payload.get("name", "")}
+-    return 200, store[email]
++    return 201, store[email]

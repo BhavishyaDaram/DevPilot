@@ -1,0 +1,829 @@
+{
+  "aggregate": {
+    "agent_errors": 0,
+    "avg_cost_usd": null,
+    "avg_execution_seconds": 0.0,
+    "avg_input_tokens": null,
+    "avg_output_tokens": null,
+    "avg_retries": null,
+    "avg_unrelated_files": 0.0,
+    "by_category": {
+      "api_status_codes": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "boundary_conditions": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "business_logic": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "data_transformation": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "exception_handling": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "filtering": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "input_validation": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "null_checks": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "off_by_one": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "sorting": {
+        "n": 2,
+        "resolved": null,
+        "tests_passing": 0
+      }
+    },
+    "by_difficulty": {
+      "easy": {
+        "n": 7,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "hard": {
+        "n": 3,
+        "resolved": null,
+        "tests_passing": 0
+      },
+      "medium": {
+        "n": 10,
+        "resolved": null,
+        "tests_passing": 0
+      }
+    },
+    "first_attempt_success_rate": null,
+    "issue_resolution_ci95": null,
+    "issue_resolution_rate": null,
+    "n_tasks": 20,
+    "reviewer_acceptance_rate": null,
+    "sandbox_failure_rate": 0.0,
+    "tasks_reviewed": 0,
+    "tasks_with_retry_data": 0,
+    "tasks_with_token_data": 0,
+    "tasks_with_violations": 0,
+    "tests_passing_ci95": [
+      0.0,
+      0.1611
+    ],
+    "tests_passing_rate": 0.0,
+    "unrelated_modification_rate": 0.0
+  },
+  "benchmark": {
+    "benchmark_sha256": "e579eb0a6d2a72d13e5ad7b1baeb797df9f1dface82b5889cdbadd18b852e84c",
+    "n_tasks": 20
+  },
+  "caveats": [
+    "BASELINE RUN: 'noop' is not an AI agent. These numbers validate the benchmark and harness; they are NOT DevPilot agent performance.",
+    "Executed WITHOUT a container: only hash-verified benchmark fixtures were run on the host. Agent output must use the docker executor.",
+    "Small sample (n=20): see the 95% Wilson intervals; differences of a few tasks are not significant.",
+    "n/a: issue resolution (no Reviewer in this runner).",
+    "n/a: first-attempt success (runner reports no retry data).",
+    "n/a: reviewer acceptance (no Reviewer).",
+    "n/a: token usage (not reported by this runner).",
+    "n/a: cost (needs both token data and operator-supplied pricing)."
+  ],
+  "executor": {
+    "isolation": "NO container. Only runs byte-exact, hash-verified benchmark fixtures authored in this repository.",
+    "name": "host-trusted-fixtures"
+  },
+  "generated_at_utc": "2026-12-08T04:17:37+00:00",
+  "pricing_usd_per_mtok": null,
+  "runner": {
+    "description": "Does nothing. Lower bound / sanity check; every task must remain unresolved.",
+    "has_reviewer": false,
+    "kind": "baseline",
+    "name": "noop"
+  },
+  "schema_version": 1,
+  "success_definition": {
+    "issue_resolved": "tests_passing AND the Reviewer approved; null when the runner has no Reviewer",
+    "tests_passing": "visible regression tests (original copies) AND hidden acceptance tests pass, no sandbox failure, no tamper/security violation"
+  },
+  "tasks": [
+    {
+      "agent_error": null,
+      "category": "input_validation",
+      "changed_files": [],
+      "difficulty": "easy",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 2,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 3,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t01_email_validation",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "input_validation",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 2,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t02_age_range",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "off_by_one",
+      "changed_files": [],
+      "difficulty": "easy",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 3,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 3,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t03_pagination_offset",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "off_by_one",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 3,
+        "passed": 0,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t04_moving_average_window",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "sorting",
+      "changed_files": [],
+      "difficulty": "easy",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 0,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t05_leaderboard_order",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "sorting",
+      "changed_files": [],
+      "difficulty": "hard",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t06_semver_sort",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "exception_handling",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 2,
+        "exit_code": 1,
+        "failed": 0,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 1,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t07_config_loading",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "exception_handling",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 1,
+        "exit_code": 1,
+        "failed": 1,
+        "passed": 2,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t08_retry_connection",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "api_status_codes",
+      "changed_files": [],
+      "difficulty": "easy",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t09_create_user_status",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "api_status_codes",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t10_get_item_status",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "data_transformation",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t11_flatten_nested",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "data_transformation",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 3,
+        "passed": 0,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t12_phone_normalisation",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "boundary_conditions",
+      "changed_files": [],
+      "difficulty": "easy",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 1,
+        "passed": 2,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t13_shipping_tiers",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "boundary_conditions",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 1,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t14_days_in_month",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "null_checks",
+      "changed_files": [],
+      "difficulty": "easy",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 2,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 0,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t15_display_name_nulls",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "null_checks",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 1,
+        "exit_code": 1,
+        "failed": 1,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t16_nested_lookup",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "filtering",
+      "changed_files": [],
+      "difficulty": "easy",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 3,
+        "passed": 0,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 3,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t17_product_price_filter",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "filtering",
+      "changed_files": [],
+      "difficulty": "medium",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 3,
+        "passed": 0,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 2,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t18_log_filtering",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "business_logic",
+      "changed_files": [],
+      "difficulty": "hard",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 3,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t19_order_total_discount",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    },
+    {
+      "agent_error": null,
+      "category": "business_logic",
+      "changed_files": [],
+      "difficulty": "hard",
+      "duration_seconds": 0.0,
+      "hidden": {
+        "errors": 0,
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 1,
+        "reason": null,
+        "status": "failed"
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "regression": {
+        "errors": 0,
+        "exit_code": 0,
+        "failed": 0,
+        "passed": 3,
+        "reason": null,
+        "status": "passed"
+      },
+      "resolved": null,
+      "retries_used": null,
+      "reviewer_approved": null,
+      "sandbox_failed": false,
+      "task_id": "t20_loyalty_points",
+      "tests_changed": [],
+      "tests_ok": false,
+      "tests_only_resolved": false,
+      "unrelated_files": [],
+      "violations": []
+    }
+  ]
+}

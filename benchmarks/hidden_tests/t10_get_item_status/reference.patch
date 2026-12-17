@@ -1,0 +1,16 @@
+--- a/api/items.py
++++ b/api/items.py
+@@ -1,6 +1,12 @@
+ def get_item(item_id, db):
+     """Return (status_code, body) for GET /items/<id>."""
+     try:
+-        return 200, db[int(item_id)]
++        key = int(item_id)
++    except (TypeError, ValueError):
++        return 400, {"error": "invalid id"}
++    try:
++        return 200, db[key]
++    except KeyError:
++        return 404, {"error": "not found"}
+     except Exception:
+         return 500, {"error": "internal error"}

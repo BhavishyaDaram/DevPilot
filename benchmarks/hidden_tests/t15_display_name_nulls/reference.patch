@@ -1,0 +1,15 @@
+--- a/users/profile.py
++++ b/users/profile.py
+@@ -1,5 +1,9 @@
+ def display_name(user):
+     """Nickname if set, else 'First Last', else 'Anonymous'."""
+-    if user["nickname"]:
+-        return user["nickname"]
+-    return f"{user['first']} {user['last']}".strip()
++    if not user:
++        return "Anonymous"
++    nickname = (user.get("nickname") or "").strip()
++    if nickname:
++        return nickname
++    parts = [p.strip() for p in (user.get("first"), user.get("last")) if p and p.strip()]
++    return " ".join(parts) or "Anonymous"

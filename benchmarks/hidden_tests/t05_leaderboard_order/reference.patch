@@ -1,0 +1,7 @@
+--- a/game/leaderboard.py
++++ b/game/leaderboard.py
+@@ -1,3 +1,3 @@
+ def rank(players):
+     """Return (name, score) pairs ordered by score (highest first), ties broken by name A-Z."""
+-    return sorted(players, key=lambda p: p[1])
++    return sorted(players, key=lambda p: (-p[1], p[0]))

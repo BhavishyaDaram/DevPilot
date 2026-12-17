@@ -1,0 +1,18 @@
+{
+  "id": "t16_nested_lookup",
+  "title": "get_nested raises on non-dict intermediates and discards falsy values",
+  "category": "null_checks",
+  "difficulty": "medium",
+  "issue_title": "get_nested raises on non-dict intermediates and discards falsy values",
+  "issue_body": "`get_nested(data, 'a.b.c', default=None)` walks a dotted path through nested dicts. If any step is missing, or an intermediate value is not a dict (a string, list, None, ...), it must return `default` instead of raising. A value that exists but is falsy (`0`, `False`, `''`) must be returned as-is, not replaced by `default`.",
+  "acceptance_criteria": [
+    "non-dict intermediate returns default",
+    "falsy stored values are returned",
+    "missing keys return default"
+  ],
+  "relevant_files": [
+    "settings/lookup.py"
+  ],
+  "expected_behavior": "`get_nested(data, 'a.b.c', default=None)` walks a dotted path through nested dicts. If any step is missing, or an intermediate value is not a dict (a string, list, None, ...), it must return `default` instead of raising. A value that exists but is falsy (`0`, `False`, `''`) must be returned as-is, not replaced by `default`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}

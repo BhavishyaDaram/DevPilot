@@ -1,0 +1,18 @@
+{
+  "id": "t19_order_total_discount",
+  "title": "order_total applies tax and the free-shipping rule to the pre-discount subtotal",
+  "category": "business_logic",
+  "difficulty": "hard",
+  "issue_title": "order_total applies tax and the free-shipping rule to the pre-discount subtotal",
+  "issue_body": "The coupon `SAVE10` takes 10% off the item subtotal. Tax (8%) must be charged on the DISCOUNTED amount, and shipping (5.99) is free only when the DISCOUNTED subtotal is at least 50. Currently both use the undiscounted subtotal, so customers are over-taxed and get free shipping they should not. Totals are rounded half-up to cents and returned as `Decimal`. An empty order totals `Decimal('0.00')`.",
+  "acceptance_criteria": [
+    "tax computed after the coupon",
+    "free-shipping threshold uses the discounted subtotal",
+    "rounding unchanged"
+  ],
+  "relevant_files": [
+    "orders/pricing.py"
+  ],
+  "expected_behavior": "The coupon `SAVE10` takes 10% off the item subtotal. Tax (8%) must be charged on the DISCOUNTED amount, and shipping (5.99) is free only when the DISCOUNTED subtotal is at least 50. Currently both use the undiscounted subtotal, so customers are over-taxed and get free shipping they should not. Totals are rounded half-up to cents and returned as `Decimal`. An empty order totals `Decimal('0.00')`.",
+  "test_command": "python -m unittest discover -s tests -t ."
+}
