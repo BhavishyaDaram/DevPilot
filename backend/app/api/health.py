@@ -14,18 +14,16 @@ def liveness() -> dict:
 
 @router.get("/db")
 def db() -> dict:
-    """PostgreSQL reachable + migrations applied."""
     try:
-        s = open_store(get_settings())
-        s.check()
-        return {"status": "ok", "schema_version": s.schema_version()}
-    except Exception as exc:  # report the type only, never the connection string
+        store = open_store(get_settings())
+        store.check()
+        return {"status": "ok", "schema_version": store.schema_version()}
+    except Exception as exc:
         raise HTTPException(503, f"database unavailable: {type(exc).__name__}")
 
 
 @router.get("/vector")
 def vector() -> dict:
-    """pgvector extension installed and code_chunks table present."""
     try:
         import psycopg
         with psycopg.connect(get_settings().database_url) as conn:
@@ -40,7 +38,6 @@ def vector() -> dict:
 
 @router.get("/llm")
 def llm() -> dict:
-    """Makes one real, tiny LLM call."""
     try:
         result = get_llm(get_settings()).generate("Reply with exactly one word: pong")
     except Exception as exc:
