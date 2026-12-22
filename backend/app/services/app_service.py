@@ -1,5 +1,4 @@
-"""Application service: all business logic and backend-enforced authorisation behind the HTTP API.
-FastAPI routes are thin wrappers around these methods (and can be tested without FastAPI)."""
+"""Application service implementing business logic, authorization, and rate limits."""
 from __future__ import annotations
 
 import json
@@ -19,7 +18,7 @@ from app.tools.repository import clone_repository
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,40}$")
 REPORT_RE = re.compile(r"^[A-Za-z0-9_.\-]+\.(json|md)$")
-HIDDEN_STATE_KEYS = {"workspace"}          # server paths are not sent to the browser
+HIDDEN_STATE_KEYS = {"workspace"}
 
 
 class ServiceError(Exception):
@@ -51,15 +50,37 @@ class RateLimited(ServiceError):
 
 
 class AppService:
-    def __init__(self, *, store, pipeline: Pipeline, vectors, github, jwt_secret: str, workspace_root: str,
-                 allow_registration: bool = False, clone=None, executor=None, reports_dir: str | Path | None = None,
-                 info: dict | None = None, docker_check=None, login_limiter: RateLimiter | None = None,
-                 run_limiter: RateLimiter | None = None):
+    def __init__(
+        self,
+        *,
+        store,
+        pipeline: Pipeline,
+        vectors,
+        github,
+        jwt_secret: str,
+        workspace_root: str,
+        allow_registration: bool = False,
+        clone=None,
+        executor=None,
+        reports_dir: str | Path | None = None,
+        info: dict | None = None,
+        docker_check=None,
+        login_limiter: RateLimiter | None = None,
+        run_limiter: RateLimiter | None = None,
+    ):
         validate_secret(jwt_secret)
-        self.store, self.pipeline, self.vectors, self.github = store, pipeline, vectors, github
-        self.secret, self.workspace_root, self.allow_registration = jwt_secret, workspace_root, allow_registration
+        self.store = store
+        self.pipeline = pipeline
+        self.vectors = vectors
+        self.github = github
+        self.secret = jwt_secret
+        self.workspace_root = workspace_root
+        self.allow_registration = allow_registration
         self.clone = clone or (lambda url, root, run_id, token: clone_repository(url, root, run_id, token=token or None))
-        self.executor, self.reports_dir, self.info, self.docker_check = executor, Path(reports_dir) if reports_dir else None, info or {}, docker_check
+        self.executor = executor
+        self.reports_dir = Path(reports_dir) if reports_dir else None
+        self.info = info or {}
+        self.docker_check = docker_check
         self.login_limiter = login_limiter or RateLimiter(8, 300)
         self.run_limiter = run_limiter or RateLimiter(10, 3600)
 
@@ -67,58 +88,64 @@ class AppService:
         def safe():
             try:
                 fn(*args)
-            except Exception as exc:  # background failures are logged, never crash the server
+            except Exception as exc:
                 logger.error("background task failed: %s", type(exc).__name__)
+
         if self.executor is None:
             safe()
         else:
             self.executor.submit(safe)
 
-    # ------------------------------------------------------------ auth
     def register(self, username: str, password: str) -> dict:
         if not USERNAME_RE.match(username or ""):
             raise BadRequest("username must be 3-40 characters: letters, digits, . _ -")
-        first = self.store.count_users() == 0
-        if not first and not self.allow_registration:
+        is_first_user = self.store.count_users() == 0
+        if not is_first_user and not self.allow_registration:
             raise Forbidden("registration is closed")
         try:
             hashed = hash_password(password or "")
         except AuthError as exc:
             raise BadRequest(str(exc))
+        role = "admin" if is_first_user else "user"
         try:
-            self.store.create_user(username, hashed, "admin" if first else "user")
+            self.store.create_user(username, hashed, role)
         except StoreError as exc:
             raise Conflict(str(exc))
-        return {"username": username, "role": "admin" if first else "user"}
+        return {"username": username, "role": role}
 
     def login(self, username: str, password: str) -> dict:
         if not self.login_limiter.allow(f"login:{username}"):
             raise RateLimited("too many login attempts; wait a few minutes")
         user = self.store.get_user(username or "")
-        ok = verify_password(password or "", user["password_hash"] if user else hash_password("x" * 12))   # equalise timing
-        if not user or not ok:
+        # Hash a dummy string when the user does not exist to keep response timing uniform.
+        password_hash = user["password_hash"] if user else hash_password("x" * 12)
+        if not user or not verify_password(password or "", password_hash):
             raise Unauthorized("invalid username or password")
-        return {"access_token": create_token(self.secret, user["username"], user["role"]), "token_type": "bearer",
-                "username": user["username"], "role": user["role"]}
+        token = create_token(self.secret, user["username"], user["role"])
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "username": user["username"],
+            "role": user["role"],
+        }
 
     def authenticate(self, token: str) -> dict:
         try:
-            c = verify_token(self.secret, token)
+            claims = verify_token(self.secret, token)
         except AuthError as exc:
             raise Unauthorized(str(exc))
-        return {"username": c["sub"], "role": c["role"]}
+        return {"username": claims["sub"], "role": claims["role"]}
 
-    # ------------------------------------------------------------ repositories and RAG
     def add_repository(self, user: dict, owner: str, name: str) -> dict:
         try:
             meta = fetch_repository_metadata(self.github, owner, name)
         except ToolError as exc:
             raise (NotFound if exc.code == "not_found" else BadRequest)(f"GitHub: {exc.message}")
         try:
-            rid = self.store.add_repository(owner, name, meta.default_branch)
+            repo_id = self.store.add_repository(owner, name, meta.default_branch)
         except StoreError as exc:
             raise Conflict(str(exc))
-        return self.get_repository(rid)
+        return self.get_repository(repo_id)
 
     def get_repository(self, repo_id: int) -> dict:
         repo = self.store.get_repository(repo_id)
@@ -127,7 +154,7 @@ class AppService:
         return {**repo, "index": self.store.get_index_status(repo_id)}
 
     def list_repositories(self, user: dict) -> list:
-        return [self.get_repository(r["id"]) for r in self.store.list_repositories()]
+        return [self.get_repository(repo["id"]) for repo in self.store.list_repositories()]
 
     def delete_repository(self, user: dict, repo_id: int) -> None:
         if user["role"] != "admin":
@@ -141,14 +168,25 @@ class AppService:
         run_id = f"index-{repo_id}-{uuid.uuid4().hex[:6]}"
         self.store.set_index_status(repo_id, repo["default_branch"], "indexing")
         try:
-            if reset:   # required after changing the embedding model/dimension: drop vectors + per-file bookkeeping
+            if reset:
                 RepositoryIndexer(self.vectors, self.store).reset(repo_id)
-            info = self.clone(f"https://github.com/{repo['owner']}/{repo['name']}", self.workspace_root, run_id, getattr(self.pipeline, "token", ""))
+            info = self.clone(
+                f"https://github.com/{repo['owner']}/{repo['name']}",
+                self.workspace_root,
+                run_id,
+                getattr(self.pipeline, "token", ""),
+            )
             try:
-                rep = RepositoryIndexer(self.vectors, self.store).index(repo_id, f"{repo['owner']}/{repo['name']}", repo["default_branch"], info["path"], info["head_commit"])
+                report = RepositoryIndexer(self.vectors, self.store).index(
+                    repo_id,
+                    f"{repo['owner']}/{repo['name']}",
+                    repo["default_branch"],
+                    info["path"],
+                    info["head_commit"],
+                )
             finally:
                 shutil.rmtree(Path(self.workspace_root) / run_id, ignore_errors=True)
-            return rep.to_dict()
+            return report.to_dict()
         except Exception as exc:
             self.store.set_index_status(repo_id, repo["default_branch"], "failed", error=f"{type(exc).__name__}: {exc}")
             raise
@@ -161,8 +199,17 @@ class AppService:
         self._submit(self.index_repository, repo_id, reset)
         return self.get_repository(repo_id)
 
-    def search(self, user: dict, repo_id: int, query: str, *, top_k: int = 8, language: str | None = None,
-               chunk_type: str | None = None, path_prefix: str | None = None) -> list:
+    def search(
+        self,
+        user: dict,
+        repo_id: int,
+        query: str,
+        *,
+        top_k: int = 8,
+        language: str | None = None,
+        chunk_type: str | None = None,
+        path_prefix: str | None = None,
+    ) -> list:
         repo = self.get_repository(repo_id)
         if not (query or "").strip() or len(query) > 500:
             raise BadRequest("query must be 1-500 characters")
@@ -170,22 +217,47 @@ class AppService:
             raise BadRequest("top_k must be between 1 and 25")
         if (repo["index"] or {}).get("status") not in ("ready", "partial"):
             raise Conflict("this repository has not been indexed yet")
-        hits = Retriever(self.vectors).search(repo_id, query, top_k=top_k, branch=repo["default_branch"], language=language,
-                                              chunk_type=chunk_type, path_prefix=path_prefix)
-        return [{"citation": h.citation, "file_path": h.file_path, "start_line": h.start_line, "end_line": h.end_line,
-                 "score": h.score, "language": h.metadata.get("programming_language"), "chunk_type": h.metadata.get("chunk_type"),
-                 "function_name": h.metadata.get("function_name"), "class_name": h.metadata.get("class_name"),
-                 "text_as_indexed": h.text} for h in hits]
+        hits = Retriever(self.vectors).search(
+            repo_id,
+            query,
+            top_k=top_k,
+            branch=repo["default_branch"],
+            language=language,
+            chunk_type=chunk_type,
+            path_prefix=path_prefix,
+        )
+        return [
+            {
+                "citation": hit.citation,
+                "file_path": hit.file_path,
+                "start_line": hit.start_line,
+                "end_line": hit.end_line,
+                "score": hit.score,
+                "language": hit.metadata.get("programming_language"),
+                "chunk_type": hit.metadata.get("chunk_type"),
+                "function_name": hit.metadata.get("function_name"),
+                "class_name": hit.metadata.get("class_name"),
+                "text_as_indexed": hit.text,
+            }
+            for hit in hits
+        ]
 
-    # ------------------------------------------------------------ runs
     def _can_see(self, user: dict, state: dict) -> bool:
         return user["role"] == "admin" or state.get("requested_by") == user["username"]
 
     def _run_view(self, run: dict) -> dict:
         state = {k: v for k, v in run["state"].items() if k not in HIDDEN_STATE_KEYS}
-        return {"id": run["id"], "status": run["status"], "phase": run["phase"], "issue_number": run["issue_number"],
-                "repository_id": run["repository_id"], "created_at": run["created_at"], "updated_at": run["updated_at"],
-                "finished_at": run["finished_at"], "state": state}
+        return {
+            "id": run["id"],
+            "status": run["status"],
+            "phase": run["phase"],
+            "issue_number": run["issue_number"],
+            "repository_id": run["repository_id"],
+            "created_at": run["created_at"],
+            "updated_at": run["updated_at"],
+            "finished_at": run["finished_at"],
+            "state": state,
+        }
 
     def _get_authorised(self, user: dict, run_id: str) -> dict:
         run = self.store.get_run(run_id)
@@ -245,10 +317,18 @@ class AppService:
             run = self.store.get_run(row["id"])
             if run and self._can_see(user, run["state"]):
                 st = run["state"]
-                out.append({**row, "owner": st.get("owner"), "repo": st.get("repo"), "title": (st.get("issue") or {}).get("title", ""),
-                            "requested_by": st.get("requested_by"), "retries_used": st.get("retries_used", 0),
-                            "duration_seconds": st.get("duration_seconds"), "tokens": st.get("tokens") or {"input": 0, "output": 0, "complete": True},
-                            "error": st.get("error", ""), "workflow_engine": st.get("workflow_engine", "native")})
+                out.append({
+                    **row,
+                    "owner": st.get("owner"),
+                    "repo": st.get("repo"),
+                    "title": (st.get("issue") or {}).get("title", ""),
+                    "requested_by": st.get("requested_by"),
+                    "retries_used": st.get("retries_used", 0),
+                    "duration_seconds": st.get("duration_seconds"),
+                    "tokens": st.get("tokens") or {"input": 0, "output": 0, "complete": True},
+                    "error": st.get("error", ""),
+                    "workflow_engine": st.get("workflow_engine", "native"),
+                })
         return out
 
     def events(self, user: dict, run_id: str, after: int = 0, limit: int = 200) -> list:
@@ -277,33 +357,43 @@ class AppService:
             run = self.store.get_run(pr["run_id"])
             if run and self._can_see(user, run["state"]):
                 st = run["state"]
-                out.append({**pr, "repo": f"{st.get('owner')}/{st.get('repo')}", "issue_number": st.get("issue_number"),
-                            "title": (st.get("issue") or {}).get("title", "")})
+                out.append({
+                    **pr,
+                    "repo": f"{st.get('owner')}/{st.get('repo')}",
+                    "issue_number": st.get("issue_number"),
+                    "title": (st.get("issue") or {}).get("title", ""),
+                })
         return out
 
     def recover_orphans(self) -> int:
-        """Runs that were in flight when the server stopped cannot resume (native engine): mark them failed."""
-        n = 0
+        """Mark in-flight runs from an earlier process as failed on startup."""
+        recovered = 0
         for row in self.store.list_runs(1000):
             if row["status"] in ("queued", "running"):
                 run = self.store.get_run(row["id"])
                 run["state"].update(status="failed", error="interrupted by a server restart; start a new run")
                 self.store.save_state(row["id"], run["state"])
                 self.store.add_event(row["id"], "run_failed", {"error": "interrupted by a server restart"})
-                n += 1
-        return n
+                recovered += 1
+        return recovered
 
-    # ------------------------------------------------------------ evaluation and settings
     def list_reports(self, user: dict) -> list:
         if not self.reports_dir or not self.reports_dir.is_dir():
             return []
         out = []
-        for f in sorted(self.reports_dir.glob("*.json"), reverse=True):
+        for report_file in sorted(self.reports_dir.glob("*.json"), reverse=True):
             try:
-                r = json.loads(f.read_text())
-                out.append({"name": f.name, "markdown": f.with_suffix(".md").name if f.with_suffix(".md").exists() else None,
-                            "generated_at_utc": r["generated_at_utc"], "runner": r["runner"], "executor": r["executor"]["name"],
-                            "n_tasks": r["aggregate"]["n_tasks"], "aggregate": r["aggregate"]})
+                data = json.loads(report_file.read_text())
+                md_file = report_file.with_suffix(".md")
+                out.append({
+                    "name": report_file.name,
+                    "markdown": md_file.name if md_file.exists() else None,
+                    "generated_at_utc": data["generated_at_utc"],
+                    "runner": data["runner"],
+                    "executor": data["executor"]["name"],
+                    "n_tasks": data["aggregate"]["n_tasks"],
+                    "aggregate": data["aggregate"],
+                })
             except (OSError, KeyError, json.JSONDecodeError):
                 continue
         return out
@@ -311,10 +401,10 @@ class AppService:
     def get_report(self, user: dict, name: str) -> dict:
         if not REPORT_RE.match(name or "") or not self.reports_dir:
             raise BadRequest("invalid report name")
-        f = (self.reports_dir / name).resolve()
-        if self.reports_dir.resolve() not in f.parents or not f.is_file():
+        report_path = (self.reports_dir / name).resolve()
+        if self.reports_dir.resolve() not in report_path.parents or not report_path.is_file():
             raise NotFound("report not found")
-        return json.loads(f.read_text()) if name.endswith(".json") else {"markdown": f.read_text()}
+        return json.loads(report_path.read_text()) if name.endswith(".json") else {"markdown": report_path.read_text()}
 
     def settings_view(self, user: dict) -> dict:
         docker = {"available": False, "detail": "not checked"}
@@ -324,4 +414,4 @@ class AppService:
                 docker = {"available": True, "detail": "Docker daemon reachable"}
             except Exception as exc:
                 docker = {"available": False, "detail": str(exc)[:200]}
-        return {**self.info, "docker": docker, "registration_open": self.allow_registration}   # booleans/names only; never secrets
+        return {**self.info, "docker": docker, "registration_open": self.allow_registration}
