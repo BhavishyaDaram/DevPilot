@@ -1,4 +1,3 @@
-/** Metrics that were not measured are null: show "n/a", never 0. */
 export const pct = (v: number | null | undefined): string => (v === null || v === undefined ? "n/a" : `${(v * 100).toFixed(1)}%`);
 export const num = (v: number | null | undefined, digits = 2): string => (v === null || v === undefined ? "n/a" : v.toFixed(digits));
 export const ci = (v: number[] | null | undefined): string => (v && v.length === 2 ? `${Math.round(v[0] * 100)}-${Math.round(v[1] * 100)}%` : "");
@@ -19,6 +18,8 @@ export const isResumable = (status: string): boolean =>
   ["failed", "tests_failed", "environment_failure", "sandbox_error", "review_rejected"].includes(status);
 export const isTerminal = (status: string): boolean =>
   ["completed", "failed", "tests_failed", "review_rejected", "environment_failure", "sandbox_error", "rejected_by_user", "cancelled"].includes(status);
+export const isFailed = (status: string): boolean =>
+  ["failed", "tests_failed", "review_rejected", "environment_failure", "sandbox_error", "publish_failed"].includes(status);
 
 export function duration(sec: number | null | undefined): string {
   if (sec === null || sec === undefined) return "n/a";
@@ -37,12 +38,7 @@ export function since(iso: string | null | undefined, now: number = Date.now()):
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-/* ---------- Additions for the redesigned UI (existing helpers above are unchanged) ---------- */
-export const isFailed = (status: string): boolean =>
-  ["failed", "tests_failed", "review_rejected", "environment_failure", "sandbox_error", "publish_failed"].includes(status);
-
 export type RunBucket = "active" | "approval" | "completed" | "failed" | "other";
-/** Group the many backend statuses into the few buckets users filter by. */
 export function runBucket(status: string): RunBucket {
   if (isActive(status)) return "active";
   if (needsApproval(status)) return "approval";

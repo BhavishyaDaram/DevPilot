@@ -1,8 +1,4 @@
-"""Optional Tree-sitter definition extraction for non-Python languages.
-
-Returns None when tree-sitter-language-pack (or tree_sitter_languages) is not installed, in which
-case the chunker falls back to line windows. Python is parsed with the stdlib `ast` instead (exact).
-NOTE: this adapter has not been executed in the offline build environment."""
+"""Optional Tree-sitter definition extraction for non-Python languages."""
 from __future__ import annotations
 
 NODE_KINDS = {
@@ -28,7 +24,7 @@ def _get_parser(language: str):
 
 
 def parse_definitions(language: str, source: str):
-    """[(start_line, end_line, kind, name)] of OUTERMOST definitions, or None if unsupported/unavailable."""
+    """Return [(start_line, end_line, kind, name)] for outermost definitions, or None if unavailable."""
     language = LANG_ALIASES.get(language, language)
     kinds = NODE_KINDS.get(language)
     parser = _get_parser(language) if kinds else None
@@ -46,6 +42,6 @@ def parse_definitions(language: str, source: str):
             name_node = node.child_by_field_name("name")
             name = data[name_node.start_byte:name_node.end_byte].decode("utf-8", "replace") if name_node is not None else ""
             out.append((node.start_point[0] + 1, node.end_point[0] + 1, kinds[node.type], name))
-            continue                      # outermost definitions only
+            continue
         stack.extend(reversed(node.children))
     return sorted(out)

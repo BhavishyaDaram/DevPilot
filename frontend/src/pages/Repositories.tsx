@@ -63,7 +63,7 @@ export default function Repositories() {
   const list = repos.data ?? [];
   const shown = useMemo(() => list.filter((r) => `${r.owner}/${r.name}`.toLowerCase().includes(filter.toLowerCase())), [list, filter]);
 
-  function onOwner(v: string) {   // allow pasting "owner/name"
+  function onOwner(v: string) {
     if (v.includes("/")) { const [o, n] = v.split("/"); setOwner(o.trim()); setName((n ?? "").trim()); } else setOwner(v);
   }
   async function add(e: FormEvent) {

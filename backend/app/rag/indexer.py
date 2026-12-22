@@ -1,4 +1,4 @@
-"""Incremental repository indexer: detects added / modified / deleted files and only re-embeds what changed."""
+"""Incremental repository indexer tracking added, modified, and deleted files."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -12,12 +12,12 @@ from app.rag.secret_filter import contains_secret
 from app.rag.vector_service import VectorService
 from app.tools.base import logger
 
-GROUP_CHUNKS = 200   # files are embedded and committed in groups so a failure keeps earlier progress
+GROUP_CHUNKS = 200
 
 
 @dataclass
 class IndexReport:
-    status: str = "ready"            # ready | partial | failed
+    status: str = "ready"
     added: list = field(default_factory=list)
     modified: list = field(default_factory=list)
     deleted: list = field(default_factory=list)
@@ -33,10 +33,10 @@ class IndexReport:
 
 class RepositoryIndexer:
     def __init__(self, vectors: VectorService, store: MetadataStore):
-        self.vectors, self.store = vectors, store
+        self.vectors = vectors
+        self.store = store
 
     def reset(self, repo_id: int) -> None:
-        """Drop all vectors and bookkeeping (required after changing the embedding model)."""
         self.vectors.drop_repository(repo_id)
         self.store.clear_indexed_files(repo_id)
 
@@ -57,12 +57,14 @@ class RepositoryIndexer:
             for path in rep.deleted:
                 self.vectors.delete_file(repo_id, branch, path)
                 self.store.remove_indexed_file(repo_id, branch, path)
+
             todo = []
             for path in rep.added + rep.modified:
                 chunks = chunk_file(repo_id, repo_name, branch, path, scan.files[path]["text"])
                 kept = [c for c in chunks if not contains_secret(c.text)]
                 rep.secret_chunks_dropped += len(chunks) - len(kept)
                 todo.append((path, kept))
+
             group, size = [], 0
             for item in todo:
                 group.append(item)
@@ -79,20 +81,34 @@ class RepositoryIndexer:
             rep.status = "failed"
             rep.errors.append(f"{type(exc).__name__}: {exc}")
             logger.error("indexing failed for repo %s: %s", repo_id, exc)
+
         files_now = len(self.store.get_indexed_files(repo_id, branch))
         info = self.vectors.stats(repo_id) or {}
-        self.store.set_index_status(repo_id, branch, rep.status, commit_sha=commit_sha, files_indexed=files_now,
-                                    chunks=info.get("count", 0), embedding_model=model, error="; ".join(rep.errors))
+        self.store.set_index_status(
+            repo_id,
+            branch,
+            rep.status,
+            commit_sha=commit_sha,
+            files_indexed=files_now,
+            chunks=info.get("count", 0),
+            embedding_model=model,
+            error="; ".join(rep.errors),
+        )
         return rep
 
-    def _commit_group(self, repo_id, branch, group, scan, rep: IndexReport) -> None:
+    def _commit_group(self, repo_id: int, branch: str, group: list, scan, rep: IndexReport) -> None:
         all_chunks = [c for _, chunks in group for c in chunks]
-        vectors = self.vectors.embedder.embed_documents([c.text for c in all_chunks]) if all_chunks else []   # may raise: nothing written
-        it = iter(vectors)
+        vectors = self.vectors.embedder.embed_documents([c.text for c in all_chunks]) if all_chunks else []
+        vec_iter = iter(vectors)
         for path, chunks in group:
             self.vectors.store.delete_where(repo_id, {"branch": branch, "file_path": path})
             if chunks:
-                self.vectors.store.upsert(repo_id, [c.id for c in chunks], [c.text for c in chunks],
-                                          [next(it) for _ in chunks], [c.metadata for c in chunks])
+                self.vectors.store.upsert(
+                    repo_id,
+                    [c.id for c in chunks],
+                    [c.text for c in chunks],
+                    [next(vec_iter) for _ in chunks],
+                    [c.metadata for c in chunks],
+                )
             self.store.set_indexed_file(repo_id, branch, path, scan.files[path]["file_hash"], len(chunks))
             rep.chunks_upserted += len(chunks)

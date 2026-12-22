@@ -1,4 +1,4 @@
-"""Structured LLM output: ask for JSON, validate with a strict parser, re-ask once with the error."""
+"""Helpers for requesting and validating structured JSON replies from LLMs."""
 from __future__ import annotations
 
 import json
@@ -10,38 +10,41 @@ from app.tools.base import logger
 
 
 class AgentOutputError(ValueError):
-    """The model's reply could not be turned into a valid structured result."""
+    """Raised when a model response cannot be parsed or fails validation."""
 
 
 def extract_json(text: str) -> dict | None:
-    text = re.sub(r"```(?:json)?", "", text or "")
-    start, end = text.find("{"), text.rfind("}")
+    cleaned = re.sub(r"```(?:json)?", "", text or "")
+    start, end = cleaned.find("{"), cleaned.rfind("}")
     if start == -1 or end <= start:
         return None
     try:
-        data = json.loads(text[start:end + 1])
+        data = json.loads(cleaned[start:end + 1])
     except json.JSONDecodeError:
         return None
     return data if isinstance(data, dict) else None
 
 
 def ask_json(llm: LLMProvider, system: str, prompt: str, parser: Callable[[dict], object], retries: int = 1):
-    """parser(dict) must raise AgentOutputError on invalid content."""
-    last = ""
+    last_error = ""
     for attempt in range(retries + 1):
-        p = prompt if attempt == 0 else f"{prompt}\n\nYour previous reply was rejected: {last}\nReply with ONLY the corrected JSON object."
-        data = extract_json(llm.generate(p, system=system).text)
+        current_prompt = (
+            prompt
+            if attempt == 0
+            else f"{prompt}\n\nYour previous reply was rejected: {last_error}\nReply with ONLY the corrected JSON object."
+        )
+        data = extract_json(llm.generate(current_prompt, system=system).text)
         if data is None:
-            last = "it was not a valid JSON object"
+            last_error = "it was not a valid JSON object"
             continue
         try:
             return parser(data)
         except AgentOutputError as exc:
-            last = str(exc)
-            logger.warning("agent output rejected (attempt %d): %s", attempt + 1, last)
-    raise AgentOutputError(last or "invalid model output")
+            last_error = str(exc)
+            logger.warning("agent output rejected (attempt %d): %s", attempt + 1, last_error)
+    raise AgentOutputError(last_error or "invalid model output")
 
 
 def fence(tag: str, content: str) -> str:
-    """Wrap untrusted content so it is clearly data. A closing tag inside the content is defused."""
+    """Wrap untrusted content in XML-like tags and escape any closing tag inside it."""
     return f"<{tag}>\n{content.replace(f'</{tag}', f'<\\/{tag}')}\n</{tag}>"

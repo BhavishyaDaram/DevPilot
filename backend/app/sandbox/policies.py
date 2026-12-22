@@ -1,9 +1,4 @@
-"""Sandbox policy: every isolation setting lives here and is validated before use.
-
-The docker argv is built ONLY from validated policy fields plus a fixed
-command list; nothing from an LLM, an issue, or repository content is ever
-interpolated into it.
-"""
+"""Sandbox container policy validation and docker-run argument builder."""
 from __future__ import annotations
 
 import re
@@ -59,7 +54,7 @@ class SandboxPolicy:
 
 
 def build_run_argv(policy: SandboxPolicy, name: str, scratch_dir: str, command: list[str]) -> list[str]:
-    """`docker run` argv for one isolated test execution (no shell involved)."""
+    """Build the argument list for an isolated `docker run` invocation."""
     policy.validate()
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name):
         raise PolicyError("invalid container name")
@@ -70,20 +65,20 @@ def build_run_argv(policy: SandboxPolicy, name: str, scratch_dir: str, command: 
     fsize = policy.max_file_size_mb * 1024 * 1024
     return [
         "docker", "run", "--name", name,
-        "--pull=never",                       # only the prebuilt local image; never fetch
-        "--network", "none",                  # no network of any kind
+        "--pull=never",
+        "--network", "none",
         "--user", f"{policy.uid}:{policy.uid}",
         "--cpus", str(policy.cpus),
         "--memory", policy.memory, "--memory-swap", policy.memory,
         "--pids-limit", str(policy.pids_limit),
-        "--read-only",                        # immutable root filesystem
+        "--read-only",
         "--tmpfs", f"/tmp:rw,nosuid,size={policy.tmpfs_size}",
         "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges",
         "--ulimit", f"fsize={fsize}:{fsize}",
         "--ulimit", "nofile=1024:1024",
         "--label", "devpilot=sandbox",
-        "-v", f"{scratch_dir}:{CONTAINER_WORKDIR}:rw",   # a private COPY of the workspace
+        "-v", f"{scratch_dir}:{CONTAINER_WORKDIR}:rw",
         "-w", CONTAINER_WORKDIR,
         "-e", "HOME=/tmp", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "PYTHONUNBUFFERED=1",
         policy.image, *command,

@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from app.evaluation.benchmark import load_manifest, load_tasks
+from app.evaluation.benchmark import load_tasks
 from app.evaluation.devpilot_runner import DevPilotRunner
 from app.evaluation.harness import run_benchmark
 from app.sandbox.execution import SandboxResult

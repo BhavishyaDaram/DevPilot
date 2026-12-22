@@ -1,5 +1,4 @@
-"""Controlled file-editing tools used by the Coder. Every path is validated against the
-workspace; protected paths are never writable; edits are exact-match and atomic."""
+"""Safe file operations inside the workspace with protected-path checks and atomic rollback."""
 from __future__ import annotations
 
 import fnmatch
@@ -37,71 +36,71 @@ def _check_text(content: str, path: str) -> bytes:
 
 
 def create_file(root, path: str, content: str) -> dict:
-    t = _target(root, path)
-    if t.exists():
+    target = _target(root, path)
+    if target.exists():
         raise ToolError("already_exists", f"{path} already exists; use edit_file")
     data = _check_text(content, path)
-    t.parent.mkdir(parents=True, exist_ok=True)
-    t.write_bytes(data)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
     logger.info("create_file %s (%d bytes)", path, len(data))
     return {"path": path, "op": "create", "bytes": len(data)}
 
 
 def edit_file(root, path: str, old_str: str, new_str: str) -> dict:
-    """Replace exactly one occurrence of old_str."""
-    t = _target(root, path)
-    if not t.is_file():
+    """Replace a single exact occurrence of old_str in path."""
+    target = _target(root, path)
+    if not target.is_file():
         raise ToolError("not_found", f"{path} does not exist")
     if not old_str:
         raise ToolError("invalid_edit", "old_str must not be empty")
-    text = t.read_text(encoding="utf-8")
-    n = text.count(old_str)
-    if n != 1:
-        raise ToolError("edit_mismatch", f"{path}: old_str matched {n} times (must match exactly once)")
+    text = target.read_text(encoding="utf-8")
+    matches = text.count(old_str)
+    if matches != 1:
+        raise ToolError("edit_mismatch", f"{path}: old_str matched {matches} times (must match exactly once)")
     data = _check_text(text.replace(old_str, new_str), path)
-    t.write_bytes(data)
+    target.write_bytes(data)
     logger.info("edit_file %s", path)
     return {"path": path, "op": "edit", "bytes": len(data)}
 
 
 def delete_file(root, path: str) -> dict:
-    t = _target(root, path)
-    if not t.is_file():
+    target = _target(root, path)
+    if not target.is_file():
         raise ToolError("not_found", f"{path} is not a file")
-    t.unlink()
+    target.unlink()
     logger.info("delete_file %s", path)
     return {"path": path, "op": "delete", "bytes": 0}
 
 
 def apply_edits(root, edits: list) -> list:
-    """Apply a list of {op,path,...} edits ATOMICALLY: on any error everything is rolled back."""
+    """Apply a batch of edits atomically, rolling back all touched files on failure."""
     root = Path(root).resolve()
     snapshot: dict[str, bytes | None] = {}
 
-    def remember(path):
-        t = resolve_in_workspace(root, path)
-        snapshot.setdefault(path, t.read_bytes() if t.is_file() else None)
+    def remember(path: str) -> None:
+        target = resolve_in_workspace(root, path)
+        snapshot.setdefault(path, target.read_bytes() if target.is_file() else None)
 
     applied = []
     try:
-        for e in edits:
-            remember(e["path"])
-            op = e["op"]
+        for edit in edits:
+            remember(edit["path"])
+            op = edit["op"]
             if op == "create":
-                applied.append(create_file(root, e["path"], e["content"]))
+                applied.append(create_file(root, edit["path"], edit["content"]))
             elif op == "edit":
-                applied.append(edit_file(root, e["path"], e["old_str"], e["new_str"]))
+                applied.append(edit_file(root, edit["path"], edit["old_str"], edit["new_str"]))
             elif op == "delete":
-                applied.append(delete_file(root, e["path"]))
+                applied.append(delete_file(root, edit["path"]))
             else:
                 raise ToolError("invalid_edit", f"unknown op {op!r}")
         return applied
     except Exception:
         for path, original in snapshot.items():
-            t = resolve_in_workspace(root, path)
+            target = resolve_in_workspace(root, path)
             if original is None:
-                t.unlink(missing_ok=True)
+                target.unlink(missing_ok=True)
             else:
-                t.parent.mkdir(parents=True, exist_ok=True)
-                t.write_bytes(original)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(original)
         raise

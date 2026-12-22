@@ -1,4 +1,4 @@
-"""Planner agent: issue + RAG-retrieved (and live-verified) code -> validated structured plan. Read-only."""
+"""Planner agent producing a structured fix plan from issue details and live code context."""
 from __future__ import annotations
 
 from app.agents.context import ContextProvider
@@ -21,16 +21,25 @@ SYSTEM = (
 
 class PlannerAgent:
     def __init__(self, llm: LLMProvider, ctx: ContextProvider):
-        self.llm, self.ctx = llm, ctx
+        self.llm = llm
+        self.ctx = ctx
 
     def plan(self, workspace, issue_title: str, issue_body: str) -> tuple:
         info = inspect_repository(workspace)
         items = self.ctx.retrieve(workspace, issue_title, issue_body, top_k=6)
-        files = read_current_files(workspace, [i.file_path for i in items][:4], max_chars=5000)   # live contents, not vector text
-        repo = {"project": info["project"], "top_level_dirs": info["top_level_dirs"], "root_files": info["root_files"][:40]}
+        files = read_current_files(workspace, [item.file_path for item in items][:4], max_chars=5000)
+        repo = {
+            "project": info["project"],
+            "top_level_dirs": info["top_level_dirs"],
+            "root_files": info["root_files"][:40],
+        }
         context = "\n\n".join(f"### {i.citation} [{i.status}, {i.source}]\n{i.text[:1500]}" for i in items) or "(no code retrieved)"
-        current = "\n\n".join(f"### FILE {p}\n{t}" for p, t in files.items())
-        prompt = (f"{fence('issue', f'Title: {issue_title}' + chr(10) + issue_body[:6000])}\n\n{fence('repo', str(repo))}\n\n"
-                  f"{fence('context', context + chr(10) + chr(10) + current)}\n\nWrite the plan.")
-        plan: Plan = ask_json(self.llm, SYSTEM, prompt, lambda d: parse_plan(d, workspace))
+        current = "\n\n".join(f"### FILE {path}\n{text}" for path, text in files.items())
+        prompt = (
+            f"{fence('issue', f'Title: {issue_title}' + chr(10) + issue_body[:6000])}\n\n"
+            f"{fence('repo', str(repo))}\n\n"
+            f"{fence('context', context + chr(10) + chr(10) + current)}\n\n"
+            "Write the plan."
+        )
+        plan: Plan = ask_json(self.llm, SYSTEM, prompt, lambda data: parse_plan(data, workspace))
         return plan, items

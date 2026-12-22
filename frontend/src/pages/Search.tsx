@@ -59,7 +59,6 @@ export default function Search() {
   }
   const submit = (e: FormEvent) => { e.preventDefault(); setParams(q.trim() ? { ...(repoId ? { repo: repoId } : {}), q: q.trim() } : {}, { replace: true }); void run(q); };
 
-  // Deep links from the command palette (?q=...) run once as soon as repositories are known.
   useEffect(() => {
     if (!autoRan.current && selected !== null && params.get("q")) { autoRan.current = true; void run(params.get("q") ?? ""); }
     // eslint-disable-next-line react-hooks/exhaustive-deps

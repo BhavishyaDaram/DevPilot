@@ -11,7 +11,6 @@ const SIGN = { add: "+", del: "−", ctx: " " } as const;
 
 const StatusIcon = ({ s }: { s: FileDiff["status"] }) => s === "added" ? <FilePlus2 className="h-4 w-4 text-ok" /> : s === "deleted" ? <FileMinus2 className="h-4 w-4 text-bad" /> : <FileText className="h-4 w-4 text-info" />;
 
-/** Five-square add/delete proportion, like GitHub. */
 function ChangeBar({ a, d }: { a: number; d: number }) {
   const t = a + d || 1;
   const greens = Math.round((a / t) * 5);
@@ -65,7 +64,6 @@ const FileBlock = memo(function FileBlock({ file, index, collapsed, onToggle, hu
   );
 });
 
-/** Code-review style diff: file navigation, per-file and per-hunk collapsing, line numbers, syntax highlighting. */
 export default function DiffView({ diff }: { diff: string }) {
   const files = useMemo(() => parseUnifiedDiff(diff), [diff]);
   const [filter, setFilter] = useState("");

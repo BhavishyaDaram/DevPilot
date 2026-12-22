@@ -37,13 +37,11 @@ function Glyph({ n }: { n: Node }) {
   );
 }
 
-/** Workflow progression driven entirely by the run's real phase, status and recorded stages. */
 export function WorkflowGraph({ run }: { run: RunView }) {
   const list = nodes(run);
   const describe = (n: Node) => `${n.label}: ${n.state === "todo" ? "pending" : n.state === "done" ? "completed" : n.state}`;
   return (
     <>
-      {/* Wide screens: horizontal graph */}
       <ol className="hidden items-start xl:flex" aria-label="Workflow progress">
         {list.map((n, i) => (
           <li key={n.step} className="flex flex-1 items-start" aria-label={describe(n)}>
@@ -60,7 +58,6 @@ export function WorkflowGraph({ run }: { run: RunView }) {
           </li>
         ))}
       </ol>
-      {/* Narrow screens: vertical stepper */}
       <ol className="xl:hidden" aria-label="Workflow progress">
         {list.map((n, i) => (
           <li key={n.step} className="relative flex gap-3 pb-4 last:pb-0" aria-label={describe(n)}>

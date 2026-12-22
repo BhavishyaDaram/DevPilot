@@ -1,9 +1,4 @@
-"""Bounded test -> debug -> code -> test loop.
-
-The Coder is an interface (`Coder` protocol); the real Coder agent is a later
-milestone. This loop is plain Python around the pure `next_step` router so it
-can later be wrapped as LangGraph nodes without changing behaviour.
-"""
+"""Bounded test -> debug -> code -> test validation loop."""
 from __future__ import annotations
 
 import time
@@ -40,7 +35,7 @@ class AttemptRecord:
 
 @dataclass
 class LoopOutcome:
-    status: str  # ready_for_review | retries_exhausted | sandbox_error | environment_failure | no_progress | coder_error | timeout
+    status: str
     retries_used: int
     attempts: list = field(default_factory=list)
 
@@ -50,35 +45,49 @@ class LoopOutcome:
 
 
 _STOP_TO_STATUS = {
-    "review": "ready_for_review", "stop_sandbox_error": "sandbox_error",
-    "stop_environment": "environment_failure", "stop_retries_exhausted": "retries_exhausted",
+    "review": "ready_for_review",
+    "stop_sandbox_error": "sandbox_error",
+    "stop_environment": "environment_failure",
+    "stop_retries_exhausted": "retries_exhausted",
 }
 
 
 def run_validation_loop(
-    *, workspace: str | Path, coder: Coder, debugger: DebuggerAgent,
-    run_tests: Callable[[int], SandboxResult], plan: object = None,
-    max_retries: int = MAX_RETRIES, max_total_seconds: float = 900,
-    on_event: Callable[[dict], None] | None = None, clock: Callable[[], float] = time.monotonic,
+    *,
+    workspace: str | Path,
+    coder: Coder,
+    debugger: DebuggerAgent,
+    run_tests: Callable[[int], SandboxResult],
+    plan: object = None,
+    max_retries: int = MAX_RETRIES,
+    max_total_seconds: float = 900,
+    on_event: Callable[[dict], None] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> LoopOutcome:
-    emit = on_event or (lambda e: None)
-    start, retries, history, attempts = clock(), 0, [], []
+    emit = on_event or (lambda event: None)
+    start = clock()
+    retries = 0
+    history = []
+    attempts = []
+
     result = run_tests(0)
     while True:
-        rec = AttemptRecord(retries, result, workspace_hash=workspace_fingerprint(workspace))
-        attempts.append(rec)
+        record = AttemptRecord(retries, result, workspace_hash=workspace_fingerprint(workspace))
+        attempts.append(record)
         emit({"type": "tests_finished", "attempt": retries, "status": result.status, "exit_code": result.exit_code})
+
         analysis = None if result.status in ("passed", "sandbox_error") else debugger.analyze(result, workspace)
         step = next_step(result.status, retries, analysis.fixable_by_coder if analysis else True, max_retries)
         if step != "debug":
             emit({"type": "loop_finished", "step": step, "retries_used": retries})
             return LoopOutcome(_STOP_TO_STATUS[step], retries, attempts)
+
         if clock() - start > max_total_seconds:
             return LoopOutcome("timeout", retries, attempts)
 
         diagnosis = debugger.diagnose(analysis, result, history, workspace)
         history.append(diagnosis)
-        rec.diagnosis = diagnosis
+        record.diagnosis = diagnosis
         emit({"type": "diagnosis", "attempt": retries, "category": diagnosis.category, "repeated": diagnosis.repeated_failure})
 
         before = workspace_fingerprint(workspace)
@@ -88,8 +97,10 @@ def run_validation_loop(
             logger.error("coder failed: %s", type(exc).__name__)
             emit({"type": "coder_error", "error": type(exc).__name__})
             return LoopOutcome("coder_error", retries, attempts)
+
         if workspace_fingerprint(workspace) == before:
-            emit({"type": "no_progress"})  # identical code would give identical results; don't burn a retry
+            emit({"type": "no_progress"})
             return LoopOutcome("no_progress", retries, attempts)
+
         retries += 1
         result = run_tests(retries)

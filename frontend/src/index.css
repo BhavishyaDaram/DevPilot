@@ -2,7 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ---------- Design tokens (RGB channels so Tailwind can apply opacity) ---------- */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -46,13 +45,11 @@
   .code-font { font-family: theme("fontFamily.mono"); font-variant-ligatures: none; }
 }
 
-/* Syntax token colours */
 .tok-kw { color: rgb(167 139 250); } .tok-str { color: rgb(110 210 160); } .tok-num { color: rgb(251 191 36); }
 .tok-com { color: rgb(var(--subtle)); font-style: italic; } .tok-fn { color: rgb(96 165 250); } .tok-ty { color: rgb(244 114 182); }
 :root[data-theme="light"] .tok-kw { color: rgb(109 40 217); } :root[data-theme="light"] .tok-str { color: rgb(4 120 87); }
 :root[data-theme="light"] .tok-num { color: rgb(161 98 7); } :root[data-theme="light"] .tok-fn { color: rgb(29 78 216); } :root[data-theme="light"] .tok-ty { color: rgb(190 24 93); }
 
-/* Respect reduced motion: no decorative or entrance animation, instant transitions. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
   .skeleton::after { display: none; }

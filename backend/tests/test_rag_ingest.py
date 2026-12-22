@@ -8,7 +8,6 @@ from app.rag.chunking import chunk_file, language_for
 from app.rag.embeddings import EmbeddingError, HashingEmbedder
 from app.rag.indexer import RepositoryIndexer
 from app.rag.ingest import scan_repository
-from app.rag.models import VectorStoreError
 from app.rag.secret_filter import contains_secret, is_secret_path
 from app.rag.testing import InMemoryVectorStore
 from app.rag.vector_service import VectorService

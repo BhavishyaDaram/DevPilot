@@ -8,7 +8,7 @@ from app.agents.llm_json import AgentOutputError
 from app.agents.reviewer import static_review
 from app.agents.schemas import parse_changes, parse_plan
 from app.database.sqlite_testing import SqliteMetadataStore
-from app.orchestration.pipeline import ApprovalError, Pipeline, RunState
+from app.orchestration.pipeline import ApprovalError, Pipeline
 from app.rag.embeddings import HashingEmbedder
 from app.rag.testing import InMemoryVectorStore
 from app.rag.vector_service import VectorService
@@ -73,7 +73,7 @@ class FakeGitHub:
         return 404, {}, b"{}"
 
 
-def tests_result(ws, attempt, run_id):
+def simulate_tests(ws, attempt, run_id):
     fixed = "bool(email)" in (Path(ws) / "app/validators.py").read_text()
     if fixed:
         return SandboxResult("passed", 0, "2 passed in 0.01s", tests={"passed": 2, "failed": 0, "errors": 0, "skipped": 0, "total": 2}, container_name=f"c{attempt}")
@@ -96,7 +96,7 @@ class Base(unittest.TestCase):
     def build(self, llm, run_tests=None, push=None, **kw):
         def rt(ws, attempt, run_id):
             self.run_tests_calls.append(attempt)
-            return (run_tests or tests_result)(ws, attempt, run_id)
+            return (run_tests or simulate_tests)(ws, attempt, run_id)
         args = dict(store=self.store, github=GitHubClient(TOKEN, transport=self.gh.transport), llm=llm, vectors=self.vectors,
                     run_tests=rt, workspace_root=str(self.t / "ws"), github_token=TOKEN,
                     clone=lambda url, root, run_id, token: clone_repository(str(self.src), root, run_id, allow_local=True))

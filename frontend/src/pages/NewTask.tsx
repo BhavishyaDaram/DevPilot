@@ -45,7 +45,7 @@ export default function NewTask() {
   async function start() {
     if (selected === null || !valid) return;
     setBusy(true); setError(null);
-    try { const run = await api.startRun(selected, num); toast.success("DevPilot is on it", `Started a run for issue #${num}.`); nav(`/runs/${run.id}`); }
+    try { const run = await api.startRun(selected, num); toast.success("Run started", `Started workflow for issue #${num}.`); nav(`/runs/${run.id}`); }
     catch (err) { setError(apiError(err)); setBusy(false); }
   }
 

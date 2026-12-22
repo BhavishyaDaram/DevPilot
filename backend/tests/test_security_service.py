@@ -1,12 +1,8 @@
 import base64
 import json
-import tempfile
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
 
 from app.core.security import (AuthError, RateLimiter, create_token, hash_password, validate_secret, verify_password, verify_token)
-from app.orchestration.pipeline import Pipeline
 from app.services.app_service import (AppService, BadRequest, Conflict, Forbidden, NotFound, RateLimited, Unauthorized)
 from tests.test_agents_pipeline import GOOD, OK, PLAN, TOKEN, Base as PipeBase, ScriptedLLM
 from tests.helpers import write
@@ -145,7 +141,6 @@ class RepoRagServiceTests(ServiceBase):
 
     def test_reset_rebuilds_after_an_embedding_model_change(self):
         from app.rag.embeddings import HashingEmbedder
-        from app.rag.vector_service import VectorService
         self.svc.start_index(self.alice, self.rid)
         self.vectors.embedder = HashingEmbedder(64)                              # embedding settings changed
         self.svc.start_index(self.alice, self.rid)

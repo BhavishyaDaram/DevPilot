@@ -1,4 +1,4 @@
-"""Authentication primitives using only the standard library: scrypt password hashing, HS256 tokens, rate limiting."""
+"""Authentication primitives: scrypt password hashing, HS256 JWT tokens, and rate limiting."""
 from __future__ import annotations
 
 import base64
@@ -14,12 +14,12 @@ class AuthError(Exception):
     pass
 
 
-def _b64(b: bytes) -> str:
-    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def _unb64(s: str) -> bytes:
-    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+def _unb64(encoded: str) -> bytes:
+    return base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
 
 
 def hash_password(password: str, n: int = 2 ** 14) -> str:
@@ -48,9 +48,9 @@ def validate_secret(secret: str) -> None:
 
 def create_token(secret: str, username: str, role: str, ttl_seconds: int = 8 * 3600, now: float | None = None) -> str:
     validate_secret(secret)
-    now = int(now if now is not None else time.time())
+    issued_at = int(now if now is not None else time.time())
     head = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
-    body = _b64(json.dumps({"sub": username, "role": role, "iat": now, "exp": now + ttl_seconds}, separators=(",", ":")).encode())
+    body = _b64(json.dumps({"sub": username, "role": role, "iat": issued_at, "exp": issued_at + ttl_seconds}, separators=(",", ":")).encode())
     sig = _b64(hmac.new(secret.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest())
     return f"{head}.{body}.{sig}"
 
@@ -58,16 +58,18 @@ def create_token(secret: str, username: str, role: str, ttl_seconds: int = 8 * 3
 def verify_token(secret: str, token: str, now: float | None = None) -> dict:
     try:
         head, body, sig = token.split(".")
-        if json.loads(_unb64(head)).get("alg") != "HS256":          # never trust the token's own algorithm claim ('none' etc.)
+        # Reject tokens claiming another algorithm (e.g. 'none') before signature checks.
+        if json.loads(_unb64(head)).get("alg") != "HS256":
             raise AuthError("unsupported token algorithm")
-        good = _b64(hmac.new(secret.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest())
-        if not hmac.compare_digest(sig, good):
+        expected = _b64(hmac.new(secret.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, expected):
             raise AuthError("bad signature")
         claims = json.loads(_unb64(body))
     except AuthError:
         raise
     except Exception as exc:
         raise AuthError("malformed token") from exc
+
     if int(claims.get("exp", 0)) < (now if now is not None else time.time()):
         raise AuthError("token expired")
     if claims.get("role") not in ("admin", "user") or not claims.get("sub"):
@@ -76,16 +78,20 @@ def verify_token(secret: str, token: str, now: float | None = None) -> dict:
 
 
 class RateLimiter:
-    """Sliding-window limiter (per process)."""
+    """Per-process sliding-window rate limiter."""
 
     def __init__(self, max_events: int, window_seconds: float, clock=time.monotonic):
-        self.max, self.window, self.clock, self._hits = max_events, window_seconds, clock, defaultdict(deque)
+        self.max = max_events
+        self.window = window_seconds
+        self.clock = clock
+        self._hits = defaultdict(deque)
 
     def allow(self, key: str) -> bool:
-        now, q = self.clock(), self._hits[key]
-        while q and now - q[0] > self.window:
-            q.popleft()
-        if len(q) >= self.max:
+        now = self.clock()
+        timestamps = self._hits[key]
+        while timestamps and now - timestamps[0] > self.window:
+            timestamps.popleft()
+        if len(timestamps) >= self.max:
             return False
-        q.append(now)
+        timestamps.append(now)
         return True

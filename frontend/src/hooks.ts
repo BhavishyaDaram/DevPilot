@@ -5,7 +5,6 @@ import type { RunEvent, RunView } from "./types";
 
 export interface Async<T> { data: T | null; error: string | null; loading: boolean; reload: () => void }
 
-/** Run an async loader and expose loading / error / data states. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): Async<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +24,6 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): Async<T
 
 export interface LiveRun { run: RunView | null; events: RunEvent[]; error: string | null; loading: boolean; live: boolean; refresh: () => void }
 
-/** Loads a run and keeps it live: SSE for events, re-fetching the run whenever new events arrive; polling as a fallback. */
 export function useLiveRun(runId: string): LiveRun {
   const [run, setRun] = useState<RunView | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
@@ -53,14 +51,13 @@ export function useLiveRun(runId: string): LiveRun {
     setLive(true);
     streamRunEvents(runId, lastId.current, onEvents, ctl.signal, parseSse)
       .then(() => { setLive(false); refresh(); })
-      .catch((e) => {
+      .catch(() => {
         if (ctl.signal.aborted) return;
-        setLive(false);   // fall back to polling when streaming is unavailable
+        setLive(false);
         poll = setInterval(() => {
           api.events(runId, lastId.current).then((ev) => { if (ev.length) onEvents(ev); }).catch(() => undefined);
           refresh();
         }, 2000);
-        void e;
       });
     return () => { ctl.abort(); if (poll) clearInterval(poll); };
   }, [runId, refresh]);
@@ -68,7 +65,6 @@ export function useLiveRun(runId: string): LiveRun {
   return { run, events, error, loading, live, refresh };
 }
 
-/** Re-renders on an interval so relative times and live elapsed durations stay fresh. Pauses while the tab is hidden. */
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -79,7 +75,6 @@ export function useNow(intervalMs = 1000): number {
 }
 
 let maxRetriesPromise: Promise<number | null> | null = null;
-/** The configured retry limit (from /settings), fetched once. Null while loading or unavailable. */
 export function useMaxRetries(): number | null {
   const [v, setV] = useState<number | null>(null);
   useEffect(() => {

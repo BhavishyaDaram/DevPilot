@@ -1,8 +1,4 @@
-"""Shared primitives for all DevPilot tools: error type, path safety, ignore rules.
-
-Tools in this package are stdlib-only and take explicit parameters (no global
-settings) so they stay easy to test and to call from LangGraph nodes.
-"""
+"""Shared tool utilities: structured error class, ignore rules, and workspace path validation."""
 from __future__ import annotations
 
 import logging
@@ -17,7 +13,7 @@ IGNORED_DIRS = frozenset({
 
 
 class ToolError(Exception):
-    """Expected, structured tool failure. `code` is machine-readable."""
+    """Structured tool failure carrying a machine-readable error code."""
 
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
@@ -30,11 +26,7 @@ def is_ignored_dir(name: str) -> bool:
 
 
 def resolve_in_workspace(root: str | Path, rel: str, *, allow_git: bool = False) -> Path:
-    """Resolve `rel` under `root`, rejecting traversal, absolute paths and symlink escapes.
-
-    The final path is fully resolved (symlinks followed) and must stay inside the
-    resolved root. `.git` is off-limits unless explicitly allowed.
-    """
+    """Resolve rel under root while blocking path traversal, symlinks escaping root, and .git access."""
     if not isinstance(rel, str):
         raise ToolError("invalid_path", "path must be a string")
     if "\x00" in rel:
@@ -44,10 +36,10 @@ def resolve_in_workspace(root: str | Path, rel: str, *, allow_git: bool = False)
         raise ToolError("path_not_allowed", "absolute paths are not allowed")
     if ".." in rel_path.parts:
         raise ToolError("path_not_allowed", "'..' segments are not allowed")
-    root_r = Path(root).resolve()
-    target = (root_r / rel_path).resolve()
-    if target != root_r and root_r not in target.parents:
+    root_resolved = Path(root).resolve()
+    target = (root_resolved / rel_path).resolve()
+    if target != root_resolved and root_resolved not in target.parents:
         raise ToolError("path_escape", "path resolves outside the repository workspace")
-    if not allow_git and ".git" in target.relative_to(root_r).parts:
+    if not allow_git and ".git" in target.relative_to(root_resolved).parts:
         raise ToolError("path_not_allowed", ".git is not accessible")
     return target

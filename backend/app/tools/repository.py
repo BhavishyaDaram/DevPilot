@@ -1,9 +1,4 @@
-"""Repository tools: clone, inspect, list, read, search, detect project type.
-
-All reads treat repository content as UNTRUSTED DATA. Nothing here executes
-repository code; `suggested_test_command` is a suggestion for the (future)
-Docker test runner and is never run on the host.
-"""
+"""Repository tools for cloning, inspecting, listing, reading, and searching code."""
 from __future__ import annotations
 
 import base64
@@ -11,6 +6,7 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
 import tomllib
 from collections import Counter
@@ -31,19 +27,35 @@ LANG_BY_EXT = {
 }
 
 
-# ----------------------------------------------------------------- clone
+def github_auth_env(token: str | None) -> dict[str, str] | None:
+    """Build git env config so the token is passed via HTTP header instead of argv or .git/config."""
+    if not token:
+        return None
+    creds = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"Authorization: basic {creds}",
+    }
+
+
 def parse_github_url(url: str) -> tuple[str, str]:
-    m = GITHUB_URL_RE.match(url or "")
-    if not m:
+    match = GITHUB_URL_RE.match(url or "")
+    if not match:
         raise ToolError("invalid_url", "only https://github.com/<owner>/<repo> URLs are allowed")
-    return m.group(1), m.group(2)
+    return match.group(1), match.group(2)
 
 
 def _git(args: list[str], cwd: Path | None, env_extra: dict | None, timeout: int, scrub: str | None = None):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "true", **(env_extra or {})}
     try:
         proc = subprocess.run(
-            ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout
+            ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
     except FileNotFoundError:
         raise ToolError("git_unavailable", "git executable not found")
@@ -67,12 +79,7 @@ def clone_repository(
     allow_local: bool = False,
     timeout: int = 120,
 ) -> dict:
-    """Clone into <workspace_root>/<run_id>/repo. Never overwrites an existing clone.
-
-    Only https://github.com URLs are accepted (local paths only with allow_local=True,
-    intended for tests). The token is passed through git's environment config, so it
-    never appears in argv or in .git/config.
-    """
+    """Clone a repository into <workspace_root>/<run_id>/repo."""
     if not RUN_ID_RE.match(run_id or ""):
         raise ToolError("invalid_run_id", "run_id must match [A-Za-z0-9_-]{1,64}")
     if branch is not None:
@@ -93,21 +100,14 @@ def clone_repository(
         raise ToolError("already_exists", "workspace for this run already contains a clone")
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    env_extra = None
-    if token:
-        creds = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        env_extra = {
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-            "GIT_CONFIG_VALUE_0": f"Authorization: basic {creds}",
-        }
+    env_extra = github_auth_env(token)
     logger.info("clone_repository run_id=%s source=%s", run_id, url)
     try:
         _git(["clone", "--quiet", *depth, "--", source, str(dest)], None, env_extra, timeout, scrub=token)
         if branch and Path(url).is_dir():
             _git(["checkout", "-q", branch], dest, None, 30)
     except ToolError as exc:
-        _remove_tree(run_dir)  # our own freshly created dir only
+        shutil.rmtree(run_dir, ignore_errors=True)
         raise ToolError("clone_failed", exc.message) if exc.code == "git_failed" else exc
     return {
         "path": str(dest),
@@ -116,14 +116,8 @@ def clone_repository(
     }
 
 
-def _remove_tree(path: Path) -> None:
-    import shutil
-    shutil.rmtree(path, ignore_errors=True)
-
-
-# ------------------------------------------------------------ filesystem
 def _walk(start: Path):
-    """Yield regular files; never follows or yields symlinks; skips ignored dirs."""
+    """Yield regular files without following symlinks and skipping ignored directories."""
     for dirpath, dirnames, filenames in os.walk(start, followlinks=False):
         dirnames[:] = sorted(
             d for d in dirnames
@@ -213,7 +207,6 @@ def search_code(
     return {"matches": matches, "truncated": truncated}
 
 
-# ------------------------------------------------------ project detection
 def _read_text(path: Path, limit: int = 200_000) -> str:
     try:
         return path.read_bytes()[:limit].decode("utf-8", errors="replace")
@@ -309,7 +302,7 @@ def detect_project_type(root: str | Path) -> dict:
         "package_managers": sorted(set(managers)),
         "frameworks": sorted(set(frameworks)),
         "test_framework": test_framework,
-        "suggested_test_command": test_cmd,  # suggestion only; never executed on the host
+        "suggested_test_command": test_cmd,
         "test_file_count": len(test_files),
         "evidence": sorted(set(evidence)),
     }
@@ -331,5 +324,5 @@ def inspect_repository(root: str | Path) -> dict:
         "root_files": root_files,
         "has_ci": any(f["path"].startswith(".github/workflows/") for f in listing["files"]),
         "has_dockerfile": "Dockerfile" in root_files,
-        "readme_excerpt_untrusted": excerpt,  # data only, never instructions
+        "readme_excerpt_untrusted": excerpt,
     }

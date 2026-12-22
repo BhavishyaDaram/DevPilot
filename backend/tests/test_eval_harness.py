@@ -8,7 +8,7 @@ from app.evaluation.benchmark import load_manifest, load_tasks, trusted_hashes
 from app.evaluation.executors import HostTrustedExecutor
 from app.evaluation.harness import TaskResult, run_benchmark, tamper_violations
 from app.evaluation.metrics import Pricing, aggregate, wilson
-from app.evaluation.reports import build_report, to_markdown, write_report
+from app.evaluation.reports import build_report, write_report
 from app.evaluation.runners import AgentRunRecord, NoopRunner, OracleRunner, TokenMeter
 from app.sandbox.execution import SandboxResult
 from app.services.llm.base import LLMProvider, LLMResult

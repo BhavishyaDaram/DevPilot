@@ -1,9 +1,4 @@
-"""GitHub read tools: fetch_issue and fetch_repository_metadata.
-
-Uses only the stdlib; the HTTP transport is injectable for tests. Issue text is
-untrusted input and is returned as data. The token is only ever placed in the
-Authorization header and never logged or included in error messages.
-"""
+"""GitHub REST API client and helpers for issues, repositories, and pull requests."""
 from __future__ import annotations
 
 import json
@@ -20,7 +15,7 @@ OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 MAX_BODY_CHARS = 20_000
 
-Transport = Callable[..., tuple[int, dict, bytes]]  # (method, url, headers, timeout[, body])
+Transport = Callable[..., tuple[int, dict, bytes]]
 
 
 def _urllib_transport(method: str, url: str, headers: dict, timeout: float, body: bytes | None = None):
@@ -69,8 +64,14 @@ class RepoMetadata:
 
 
 class GitHubClient:
-    def __init__(self, token: str | None = None, *, base_url: str = "https://api.github.com",
-                 transport: Transport | None = None, timeout: float = 15.0):
+    def __init__(
+        self,
+        token: str | None = None,
+        *,
+        base_url: str = "https://api.github.com",
+        transport: Transport | None = None,
+        timeout: float = 15.0,
+    ):
         self._token = token
         self._base = base_url.rstrip("/")
         self._transport = transport or _urllib_transport
@@ -94,7 +95,7 @@ class GitHubClient:
             raise ToolError("bad_response", "unexpected GitHub response shape")
         return data
 
-    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+    def _request(self, method: str, path: str, body: dict | None = None) -> dict | list:
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -131,6 +132,7 @@ class GitHubClient:
             raise ToolError("forbidden", f"insufficient permissions for this resource{f': {api_msg}' if api_msg else ''}")
         if status >= 400:
             raise ToolError("github_error", f"unexpected GitHub status {status}{f': {api_msg}' if api_msg else ''}")
+
         try:
             data = json.loads(raw)
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -165,11 +167,17 @@ def fetch_issue(client: GitHubClient, owner: str, repo: str, number: int) -> Iss
         raise ToolError("not_an_issue", f"#{number} is a pull request, not an issue")
     body = d.get("body") or ""
     return IssueInfo(
-        owner=owner, repo=repo, number=number, title=d.get("title") or "",
-        body=body[:MAX_BODY_CHARS], body_truncated=len(body) > MAX_BODY_CHARS,
-        state=d.get("state") or "", author=(d.get("user") or {}).get("login", ""),
-        labels=[l.get("name", "") for l in d.get("labels", []) if isinstance(l, dict)],
-        comments=int(d.get("comments") or 0), html_url=d.get("html_url") or "",
+        owner=owner,
+        repo=repo,
+        number=number,
+        title=d.get("title") or "",
+        body=body[:MAX_BODY_CHARS],
+        body_truncated=len(body) > MAX_BODY_CHARS,
+        state=d.get("state") or "",
+        author=(d.get("user") or {}).get("login", ""),
+        labels=[label.get("name", "") for label in d.get("labels", []) if isinstance(label, dict)],
+        comments=int(d.get("comments") or 0),
+        html_url=d.get("html_url") or "",
         created_at=d.get("created_at") or "",
     )
 
@@ -182,16 +190,18 @@ def fetch_repository_metadata(client: GitHubClient, owner: str, repo: str) -> Re
     return RepoMetadata(
         full_name=d.get("full_name") or f"{owner}/{repo}",
         default_branch=d.get("default_branch") or "main",
-        clone_url=d.get("clone_url") or "", html_url=d.get("html_url") or "",
-        private=bool(d.get("private")), archived=bool(d.get("archived")),
-        language=d.get("language"), description=d.get("description") or "",
+        clone_url=d.get("clone_url") or "",
+        html_url=d.get("html_url") or "",
+        private=bool(d.get("private")),
+        archived=bool(d.get("archived")),
+        language=d.get("language"),
+        description=d.get("description") or "",
         has_issues=bool(d.get("has_issues", True)),
         permissions={k: bool(v) for k, v in perms.items()} if isinstance(perms, dict) else {},
     )
 
 
 def list_repository_issues(client: GitHubClient, owner: str, repo: str, *, state: str = "open", limit: int = 30) -> list[dict]:
-    """List repository issues (excluding pull requests)."""
     _validate(owner, repo)
     if state not in ("open", "closed", "all"):
         state = "open"
@@ -201,21 +211,24 @@ def list_repository_issues(client: GitHubClient, owner: str, repo: str, *, state
     for d in items:
         if not isinstance(d, dict) or "pull_request" in d:
             continue
+        number = int(d.get("number") or 0)
+        if number <= 0:
+            continue
         out.append({
-            "number": int(d.get("number") or 0),
+            "number": number,
             "title": d.get("title") or "",
             "state": d.get("state") or "open",
             "author": (d.get("user") or {}).get("login", ""),
-            "labels": [l.get("name", "") for l in d.get("labels", []) if isinstance(l, dict)],
+            "labels": [label.get("name", "") for label in d.get("labels", []) if isinstance(label, dict)],
             "comments": int(d.get("comments") or 0),
             "html_url": d.get("html_url") or "",
             "created_at": d.get("created_at") or "",
         })
-    return [i for i in out if i["number"] > 0]
+    return out
 
 
 def validate_repository_and_issue(client: GitHubClient, owner: str, repo: str, issue_number: int) -> tuple[RepoMetadata, IssueInfo]:
-    """Validate repository access, issue existence, and token permissions before cloning/running."""
+    """Validate repository access, issue existence, and token permissions before cloning."""
     _validate(owner, repo)
     try:
         meta = fetch_repository_metadata(client, owner, repo)
@@ -262,22 +275,31 @@ def check_token_capabilities(meta: RepoMetadata) -> dict:
 
 
 def find_open_pull_request(client: GitHubClient, owner: str, repo: str, head_branch: str) -> dict | None:
-    """Existing open PR for `owner:head_branch` (makes PR creation idempotent)."""
     _validate(owner, repo)
     data = client.get_json_list(f"/repos/{owner}/{repo}/pulls?state=open&head={owner}:{head_branch}")
     return data[0] if data else None
 
 
-def create_pull_request(client: GitHubClient, owner: str, repo: str, *, title: str, body: str,
-                        head: str, base: str) -> dict:
-    """Open a PR. Callers MUST have recorded explicit human approval first (enforced in the pipeline)."""
+def create_pull_request(
+    client: GitHubClient,
+    owner: str,
+    repo: str,
+    *,
+    title: str,
+    body: str,
+    head: str,
+    base: str,
+) -> dict:
     _validate(owner, repo)
     if head == base or head in ("main", "master"):
         raise ToolError("invalid_branch", "refusing to open a PR from a protected/default branch")
     existing = find_open_pull_request(client, owner, repo, head)
     if existing:
         return {"number": existing["number"], "html_url": existing["html_url"], "created": False}
-    d = client.post_json(f"/repos/{owner}/{repo}/pulls", {"title": title[:250], "body": body[:60000], "head": head, "base": base})
+    d = client.post_json(
+        f"/repos/{owner}/{repo}/pulls",
+        {"title": title[:250], "body": body[:60000], "head": head, "base": base},
+    )
     return {"number": d.get("number"), "html_url": d.get("html_url", ""), "created": True}
 
 

@@ -7,9 +7,8 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from app.evaluation.benchmark import (CANARY, HIDDEN_COMMAND, REGRESSION_COMMAND, build_eval_workspace, leak_problems,
-                                      load_manifest, load_tasks, patch_paths, prepare_workspace, trusted_hashes,
-                                      validate_task, verify_manifest)
+from app.evaluation.benchmark import (CANARY, leak_problems, load_manifest, load_tasks, patch_paths,
+                                      prepare_workspace, trusted_hashes, validate_task, verify_manifest)
 from app.evaluation.executors import HostTrustedExecutor
 
 ROOT = Path(__file__).resolve().parents[2] / "benchmarks"

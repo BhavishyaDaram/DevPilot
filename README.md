@@ -1,146 +1,246 @@
-# DevPilot - Autonomous AI Software Engineering Agent
+# DevPilot
 
-DevPilot takes a **GitHub issue**, understands the repository through **RAG over PostgreSQL + pgvector**, plans a fix, edits the code, runs the tests **inside an isolated Docker sandbox**, debugs and retries (max 3), has an **independent Reviewer** inspect the real diff, and then **waits for your explicit approval** before it pushes a branch and opens a **GitHub pull request**. It never merges and never pushes to the default branch.
+DevPilot is an agentic AI software development assistant that automates issue-to-pull-request workflows while keeping humans in control of final publishing. Given a GitHub issue, it indexes the repository, plans a fix, modifies code on a feature branch, executes tests inside an isolated Docker sandbox, runs a bounded debug-retry loop, performs an independent code review, and waits for explicit user approval before pushing a branch or opening a pull request.
 
-> **Honest status:** this project was built and tested in an offline environment (no network, no Docker, no PostgreSQL, no Gemini key). Everything that could be verified there was; everything else is clearly listed in [Verification status](#verification-status). Please run the checks on your machine (the setup guide tells you exactly how) before relying on it.
+## Problem Statement
 
-## Features
-- **Agents** (Planner, Coder, Debugger, Reviewer) coordinated by a Supervisor workflow with shared typed state, persisted after every step.
-- **Repository-aware RAG**: Tree-sitter/`ast` chunking with line numbers, Gemini embeddings, pgvector storage, incremental re-indexing, per-repository isolation, reranking, and **live-file verification** (the repository, not the vector store, is the source of truth).
-- **Docker sandbox**: no network, non-root, CPU/memory/PID limits, timeouts, read-only root filesystem, private workspace copy, no host fallback.
-- **Bounded debug loop**: test -> analyse failure -> RAG -> diagnosis -> Coder -> retest, max 3 retries, stops on environment failures, no-op fixes and time budget.
-- **Independent review**: the Reviewer sees only the issue, the Planner's criteria, the real diff and real test output; backend checks (secrets, protected files, unrelated changes, missing tests, tests not passed) can only make the verdict *stricter*.
-- **Human approval gate**: the only code path that pushes or opens a PR re-verifies tests, review and that the code is byte-identical to what was reviewed.
-- **React dashboard** (13 pages) with live progress over Server-Sent Events.
-- **Benchmark**: 20 reproducible bug-fix tasks with hidden tests and private reference patches, plus a metrics/report framework (JSON + Markdown).
-- **Auth**: scrypt password hashing, HS256 tokens, roles, rate limiting, backend-enforced object-level authorisation.
+Resolving repository issues involves repetitive manual steps: locating relevant files across a codebase, diagnosing failing tests, verifying changes safely without risking host execution, and checking diffs against security and scope constraints before opening a pull request. DevPilot structures these steps into a deterministic, observable multi-agent pipeline with strict workspace isolation and a human-in-the-loop approval gate.
 
-## Verification status
-| Area | How it was verified here | Needs your machine |
-|---|---|---|
-| Tools, sandbox policy/classification, debug loop, agents, workflow, approval gate, RAG logic, auth, service layer, benchmark harness | **338 backend tests: 309 passed, 29 skipped, 0 failed** (scripted LLM, real git repos, simulated GitHub) | - |
-| PostgreSQL + pgvector (`PostgresMetadataStore`, `PgVectorStore`, migrations) | SQL structure, parameterisation, scoping, migration logic tested with a fake connection; schema/dimension consistency checked | Run the opt-in contract tests against a real DB (`DEVPILOT_TEST_DATABASE_URL`, runs automatically in CI) |
-| Docker isolation | Command line (flags) fully unit-tested; **no container was started** | `python -m unittest tests.test_sandbox_docker_integration` |
-| Gemini LLM + embeddings | Client logic tested with fakes (batching, backoff, dimension checks) | Needs your API key |
-| GitHub | Client tested against a simulated API; push tested against a local git remote | Needs your token + a test repo |
-| FastAPI routes | Statically checked (auth on every route, service methods exist); service layer tested directly | `/health/*` tests run once FastAPI is installed |
-| LangGraph | Wiring logic tested with a stand-in `StateGraph`; **real `langgraph` not executed** (default engine is `native`) | Optional |
-| React frontend | Strict `tsc` against typed stubs, esbuild bundle, 9 unit tests (vitest-API shim), server-render smoke test | `npm run build`, `npm test` |
-| Benchmark | All 20 tasks validated by actually running their tests; `noop` and `oracle` baselines executed (see below) | Run the `agent` runner with Docker + Gemini |
+## Key Features
 
-## Technology stack
-| Layer | Technology | Notes |
-|---|---|---|
-| Frontend | React 18 + TypeScript + Vite + Tailwind CSS + React Router + Axios | SSE via `fetch` streaming |
-| Backend | Python 3.11+ / FastAPI / Pydantic | |
-| Orchestration | LangGraph (adapter) + native engine | native engine is the tested default |
-| LLM / embeddings | Google Gemini (`google-genai`) | embeddings configured separately, 768 dims |
-| Database | PostgreSQL 16 + **pgvector** (HNSW, cosine) | plain SQL migrations |
-| RAG | custom retrieval pipeline (+ LangChain `BaseRetriever` adapter) | adapter untested |
-| Parsing | stdlib `ast` for Python; Tree-sitter (optional) for other languages | Tree-sitter path untested |
-| Git | `git` CLI via argument lists | **deviation:** GitPython is not used |
-| Execution | Docker sandbox | |
-| Source control | GitHub REST API (fine-grained token) | |
-| Testing | `unittest`-style tests (run by pytest or unittest), Vitest | |
-| Monitoring | LangSmith optional | only traces LangGraph/LangChain runs |
+- **Multi-agent workflow**: Coordinates `PlannerAgent`, `CoderAgent`, `DebuggerAgent`, and `ReviewerAgent` through a shared `RunState`, supporting both a native step runner and a LangGraph workflow adapter.
+- **Repository-aware RAG**: Chunks source files using Python's `ast` module (with optional Tree-sitter support for other languages), generates Gemini embeddings (`768` dimensions), stores vectors in PostgreSQL with `pgvector` (HNSW cosine index), supports incremental re-indexing per file hash, and verifies retrieved chunks against live workspace files before agents edit code.
+- **Docker test sandbox**: Executes test suites (`pytest` and `unittest`) inside a network-disabled, read-only root filesystem container running as a non-root user (`UID 10001`) with CPU, memory, PID, file-size, and timeout limits against a private copy of the workspace.
+- **Bounded debug loop**: Analyzes test failures deterministically first to separate code bugs from environment/dependency errors, then runs up to 3 debug-and-edit retries while halting early on no-op edits or timeouts.
+- **Independent code review**: Combines deterministic backend checks (secrets, dangerous patterns, protected paths, unrelated file modifications, change size, test presence) with LLM review. The LLM cannot override failing backend checks.
+- **Human approval gate**: Committing, pushing (`devpilot/*` branches only), and opening a GitHub PR only occur inside `Pipeline.approve()`, which re-verifies passing tests, review approval, and a matching workspace SHA-256 fingerprint.
+- **Web dashboard**: React + TypeScript interface with live run progress streamed over Server-Sent Events (with polling fallback), repository management, RAG search, diff inspection, review findings, and benchmark reports.
+- **Authentication & authorization**: `scrypt` password hashing, HS256 JWT tokens, admin/user roles, per-process rate limiting, and backend-enforced run ownership checks.
+- **Evaluation harness**: 20 reproducible Python bug-fix tasks across 10 categories with hidden acceptance tests, tamper detection, and JSON/Markdown report generation.
 
-## Architecture
-```
- React (Vite) ──HTTP/SSE──> FastAPI ──> AppService (auth, authorisation, rate limits)
-                                           │
-                              Pipeline (Supervisor, shared RunState, events)
-      ┌──────────┬───────────┬──────────┬──────────┴───┬──────────────┐
-   Planner     Coder     Debugger    Reviewer      Docker sandbox   GitHub API
-      └────┬─────┴───────────┴──────────┘            (tests only)    (issue, push, PR)
-           │ RAG: Retriever ─ verify against live files
-   PostgreSQL ── runs/events/approvals/PRs ── code_chunks (pgvector)
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, React Router, Axios, Lucide icons |
+| Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic / pydantic-settings |
+| Orchestration | Native pipeline engine (`WORKFLOW_ENGINE=native`) and LangGraph (`WORKFLOW_ENGINE=langgraph`) |
+| LLM & Embeddings | Google Gemini (`google-genai`), `768`-dimensional embeddings |
+| Database & Vector Store | PostgreSQL 16 + `pgvector` (`psycopg` 3, plain SQL migrations) |
+| Code Parsing | Python stdlib `ast` (optional `tree-sitter-language-pack`) |
+| Execution Sandbox | Docker CLI (`devpilot-python-sandbox:3.11`) |
+| Testing | Python `unittest` / `pytest`, Vitest |
+
+## System Architecture
+
+```text
+React Frontend (Vite)
+   │  HTTP / SSE (Bearer JWT)
+   ▼
+FastAPI API (app/api/routes.py, app/api/health.py)
+   │
+   ▼
+AppService (app/services/app_service.py) ── Auth, Authorization, Rate Limiting
+   │
+   ├──► VectorService / PgVectorStore ◄──► PostgreSQL + pgvector (code_chunks)
+   ├──► PostgresMetadataStore         ◄──► PostgreSQL (users, repos, runs, events, approvals, PRs)
+   └──► Pipeline (app/orchestration/pipeline.py)
+           ├── GitHubClient & Git tools
+           ├── PlannerAgent ──► CoderAgent ──► Docker Sandbox (execute_in_sandbox)
+           │                                         │ (on failure, max 3 retries)
+           │                                         ▼
+           │                                   DebuggerAgent
+           └── ReviewerAgent ──► [Human Approval Gate] ──► Push branch & Open PR
 ```
 
-### Agent workflow
-```
-issue ─> clone ─> inspect + incremental index ─> Planner (RAG) ─> validate plan ─> branch
-      ─> Coder ─> Docker tests ──passed──> Reviewer ──approved──> [HUMAN APPROVAL] ─> commit ─> push devpilot/* ─> PR
-                     │ failed                  │ rejected (1 rework round)
-                     └─> Debugger (RAG) ─> Coder (max 3 retries)      └─> stop (review_rejected)
-```
-Stops early (no PR possible) on: tests not passing after 3 retries, environment/dependency failures, sandbox errors, Coder crash, no-op fix, review rejected.
+## Multi-Agent Workflow
 
-### RAG architecture
-`RepositoryIndexer` -> `scan_repository` (skips binaries, generated files, dependency folders, secrets) -> `chunk_file` (functions/classes/methods with exact line ranges; small functions never split; duplicates collapse) -> `GeminiEmbedder` (batched, backoff) -> `PgVectorStore` (`code_chunks`, metadata: repository_id, repository_name, branch, file_path, programming_language, chunk_type, function_name, class_name, start_line, end_line, content_hash). Per-file hashes make re-indexing incremental (modified/deleted/new). Retrieval: issue -> query -> repository-scoped vector search -> rerank (lexical, symbol and path boosts, test demotion) -> per-file cap -> **verification against the current file** before any agent uses it.
+Each run progresses through discrete stages persisted in `RunState`:
 
-## Folder structure
-```
+1. **`acquire`**: Validates the repository and issue via GitHub REST API and clones the default branch into a per-run workspace.
+2. **`analyze`**: Detects project language/test framework and runs incremental RAG indexing (`RepositoryIndexer`).
+3. **`plan`**: `PlannerAgent` retrieves live-verified code context and outputs a structured `Plan` (summary, root cause hypothesis, relevant files, proposed changes, test strategy, acceptance criteria).
+4. **`branch`**: Creates a local `devpilot/issue-<number>-<run_id>` branch.
+5. **`code`**: `CoderAgent` reads current on-disk files and applies atomic edits (`edit`, `create`, `delete`).
+6. **`validate`**: Runs tests in the Docker sandbox. On failure, `DebuggerAgent` classifies the failure (`analyze_failure`) and produces a diagnosis for `CoderAgent`, repeating up to 3 retries (`run_validation_loop`).
+7. **`review`**: `ReviewerAgent` inspects the real git diff, test results, and static checks. If rejected, one rework round is allowed before stopping as `review_rejected`.
+8. **`approval` / `publish`**: Run pauses at `awaiting_approval`. Approving triggers `Pipeline.approve()`, which re-verifies all checks and the workspace fingerprint before committing, pushing, and opening a GitHub PR.
+
+### Agent Responsibilities
+
+- **Planner (`app/agents/planner.py`)**: Read-only agent that inspects repository structure and RAG context to produce a validated `Plan`.
+- **Coder (`app/agents/coder.py`)**: Applies minimal, atomic file edits against live workspace files through `app/tools/file_system.py`.
+- **Debugger (`app/agents/debugger.py`)**: Separates environment/dependency failures from code failures and generates targeted fix instructions from test output and retrieved code.
+- **Reviewer (`app/agents/reviewer.py`)**: Evaluates the actual git diff and test logs without seeing the Coder's claims, enforcing deterministic security and scope checks.
+
+## Project Structure
+
+```text
 DevPilot/
 ├── backend/
-│   ├── app/{agents,api,core,database,evaluation,orchestration,rag,sandbox,services,tools}/ main.py
-│   ├── migrations/            0001_init.sql  0002_pgvector.sql  0003_users.sql
-│   ├── tests/                 unit + integration tests
-│   ├── requirements.txt  requirements-optional.txt  Dockerfile
-├── frontend/                  React + TypeScript + Vite + Tailwind (src/{pages,components,lib}, tests)
+│   ├── app/
+│   │   ├── agents/          # Planner, Coder, Debugger, Reviewer, schemas, JSON parser
+│   │   ├── api/             # FastAPI routes and health checks
+│   │   ├── core/            # Settings, logging redaction, scrypt/JWT security
+│   │   ├── database/        # MetadataStore protocol, PostgreSQL store, SQLite test double, migrations
+│   │   ├── evaluation/      # Benchmark loader, runners, harness, metrics, CLI, reports
+│   │   ├── orchestration/   # Pipeline, validation loop, routing, LangGraph graph builder
+│   │   ├── rag/             # Scanning, AST/Tree-sitter chunking, Gemini embeddings, pgvector store, verifier
+│   │   ├── sandbox/         # Sandbox policy, Docker CLI manager, isolated execution
+│   │   ├── services/        # AppService business logic and LLM provider abstraction
+│   │   ├── tools/           # Workspace path guards, filesystem edits, git, GitHub, test runner
+│   │   └── main.py          # FastAPI app factory
+│   ├── migrations/          # Forward-only SQL migrations (0001_init, 0002_pgvector, 0003_users)
+│   ├── tests/               # Unit and integration tests
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   └── requirements-optional.txt
+├── frontend/
+│   ├── dev-tools/           # Dependency-free mock backend for UI development
+│   └── src/
+│       ├── components/      # UI primitives, charts, run visualizers, navigation shell
+│       ├── lib/             # Agent state derivation, diff parser, SSE parser, syntax highlighter, stats
+│       └── pages/           # Dashboard, Repositories, Indexing, Search, NewTask, Runs, Run tabs, PRs, Evaluation, Settings, Login
 ├── benchmarks/
-│   ├── sample_repos/          20 buggy repos (the only thing an agent sees)
-│   ├── bug_cases/             issue text + metadata
-│   ├── hidden_tests/          acceptance tests + reference patches (private)
-│   ├── authoring/             generator;  manifest.json (integrity hashes)
-│   └── results/               reports from real runs
-├── infra/{docker-compose.yml, docker/python-sandbox.Dockerfile}
-├── scripts/                   setup.sh db_up.sh build_sandbox.sh start_backend.sh start_frontend.sh
-├── docs/                      architecture.md security.md evaluation.md api.md
-├── .github/workflows/ci.yml   .env.example   README.md
+│   ├── authoring/           # Benchmark source definitions and generator
+│   ├── bug_cases/           # 20 issue specifications
+│   ├── sample_repos/        # Buggy repositories visible to agents
+│   ├── hidden_tests/        # Private acceptance tests and reference patches
+│   └── results/             # Saved evaluation reports
+├── docs/                    # API, architecture, evaluation, and security notes
+├── infra/                   # Docker Compose for PostgreSQL+pgvector and sandbox Dockerfile
+├── scripts/                 # Setup, DB startup, sandbox build, and dev launch scripts
+├── .env.example
+└── README.md
 ```
 
-## Installation (macOS)
-Step-by-step instructions for beginners are in **DevPilot_Setup_Guide.docx**. Short version:
+## Installation
+
+Prerequisites:
+- Python 3.11+
+- Node.js 20+
+- Docker Desktop (or Docker Engine with Compose)
+
+Run the setup script from the repository root:
+
 ```bash
-./scripts/setup.sh                 # venv, backend deps, .env with a generated JWT_SECRET, frontend deps
-# edit .env: set GEMINI_API_KEY and GITHUB_TOKEN
-open -a Docker                     # start Docker Desktop, wait until it is running
-./scripts/build_sandbox.sh         # build the test-sandbox image
-./scripts/db_up.sh                 # PostgreSQL + pgvector in Docker, then apply migrations
-./scripts/start_backend.sh         # terminal 1 -> http://127.0.0.1:8000/health
-./scripts/start_frontend.sh        # terminal 2 -> http://localhost:5173
+./scripts/setup.sh
 ```
 
-## Environment configuration (`.env` at the project root)
-| Variable | Purpose |
+This creates `backend/.venv`, installs Python dependencies from `backend/requirements.txt`, creates `.env` from `.env.example` with a generated `JWT_SECRET`, and installs frontend dependencies.
+
+## Environment Configuration
+
+Edit `.env` at the project root before starting the backend:
+
+| Variable | Description |
 |---|---|
-| `DATABASE_URL` | PostgreSQL connection (default matches `infra/docker-compose.yml`) |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | chat model |
-| `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION` | embeddings; dimension must stay **768** (matches `vector(768)`) |
-| `GITHUB_TOKEN` | fine-grained token, **backend only** (Contents: read/write, Issues: read, Pull requests: read/write, Metadata: read, on the single test repository) |
-| `JWT_SECRET` | required, >= 32 random characters (generated by `setup.sh`) |
-| `ALLOW_REGISTRATION` | the first account becomes admin; further sign-ups only if `true` |
-| `WORKFLOW_ENGINE` | `native` (tested default) or `langgraph` |
+| `DATABASE_URL` | PostgreSQL connection URL (default matches `infra/docker-compose.yml` on port `5433` or local `5432`) |
+| `GEMINI_API_KEY` | Google Gemini API key |
+| `GEMINI_MODEL` | Chat model name (default: `gemini-2.5-flash`) |
+| `EMBEDDING_MODEL` | Embedding model name (default: `gemini-embedding-001`) |
+| `EMBEDDING_DIMENSION` | Embedding vector size (must remain `768` to match `migrations/0002_pgvector.sql`) |
+| `GITHUB_TOKEN` | Fine-grained GitHub token used only by the backend (`Contents`, `Issues`, `Pull requests`, `Metadata`) |
+| `JWT_SECRET` | Random secret with at least 32 characters |
+| `ALLOW_REGISTRATION` | The first registered user becomes `admin`; subsequent registrations require `true` |
+| `WORKFLOW_ENGINE` | `native` (default) or `langgraph` |
+| `CORS_ORIGINS` | Allowed frontend origins (default: `http://localhost:5173`) |
+| `LANGSMITH_TRACING` | Optional LangSmith tracing (`true`/`false`) |
+
+## Local Execution
+
+1. Build the sandbox Docker image and start PostgreSQL + pgvector:
+
+```bash
+./scripts/build_sandbox.sh
+./scripts/db_up.sh
+```
+
+`./scripts/db_up.sh` starts the `pgvector/pgvector:pg16` container via `infra/docker-compose.yml` and runs `python -m app.database.migrate`.
+
+2. Start the FastAPI backend (port `8000`):
+
+```bash
+./scripts/start_backend.sh
+```
+
+3. Start the React frontend (port `5173`) in a separate terminal:
+
+```bash
+./scripts/start_frontend.sh
+```
+
+To run the frontend against the built-in mock backend instead of a live server:
+
+```bash
+cd frontend
+node dev-tools/mock-backend.mjs
+npm run dev
+```
+
+## Docker Support
+
+- **Database & Sandbox (`infra/docker-compose.yml`)**: Starts `pgvector/pgvector:pg16` bound to `127.0.0.1:5433` and defines the `sandbox` image build profile (`devpilot-python-sandbox:3.11`).
+- **Backend Container (`backend/Dockerfile`)**: Packages the FastAPI application (`uvicorn app.main:app_factory --factory --host 0.0.0.0 --port 8000`). For local execution of the Docker test sandbox, run the backend on the host rather than mounting the host Docker socket into a container.
 
 ## Testing
+
+Backend unit and integration suite:
+
 ```bash
-cd backend && source .venv/bin/activate
-python -m unittest discover -s tests -t . -p "test_*.py"            # or: pytest
-DEVPILOT_TEST_DATABASE_URL=postgresql://devpilot:devpilot@localhost:5432/devpilot_test \
-  python -m unittest tests.test_metadata_store tests.test_rag_vector   # real PostgreSQL/pgvector (disposable *test* DB only!)
-python -m unittest tests.test_sandbox_docker_integration            # real Docker isolation
-python -m app.evaluation.cli validate --executor docker             # prove the 20 benchmark tasks are sound
-cd ../frontend && npm run build && npm test
+cd backend
+source .venv/bin/activate
+python -m unittest discover -s tests -t . -p "test_*.py"
 ```
 
-## Security features
-Docker isolation (no network, non-root, limits, read-only rootfs, private workspace copy, no host fallback) - path traversal and symlink protection - protected files (`.github/`, `.env`, keys) - secret filtering before indexing and in review - prompt-injection defences (untrusted text fenced and never executed, closing-tag escape, backend-owned decisions) - least-privilege GitHub token held only by the backend - backend-enforced authorisation, rate limits and token expiry - **human approval before any push or PR** with a content-hash check - never pushes to default branches. Details and limits: [docs/security.md](docs/security.md).
+Real PostgreSQL + pgvector contract tests (use a disposable test database whose name contains `test`):
 
-## Evaluation methodology
-20 small Python bug-fix tasks (10 categories x 2). A task counts as **resolved** only if the hidden acceptance tests pass, the original regression tests pass, no tamper/sandbox violation occurred **and the Reviewer approved**. The original visible tests are restored and hidden tests injected only at scoring time; hidden tests and reference patches are never in the agent workspace. Unmeasured metrics are `n/a`, never 0. See [docs/evaluation.md](docs/evaluation.md).
+```bash
+DEVPILOT_TEST_DATABASE_URL=postgresql://devpilot:devpilot@localhost:5433/devpilot_test \
+  python -m unittest tests.test_metadata_store tests.test_rag_vector
+```
 
-Real results in `benchmarks/results/` are **baselines**, not agent performance: `noop` (changes nothing) resolves 0/20 and `oracle` (applies the reference patch) passes 20/20 of the tests, proving the benchmark and harness are sound. **No DevPilot agent score exists yet**; produce one with `python -m app.evaluation.cli run --runner agent --executor docker` (needs Docker + Gemini key).
+Real Docker sandbox isolation tests (requires Docker running and `devpilot-python-sandbox:3.11` built):
 
-## Screenshots
-_Placeholders: add your own screenshots after your first run._
-`docs/screenshots/dashboard.png` - `repositories.png` - `indexing.png` - `rag-search.png` - `run-monitor.png` - `diff.png` - `tests.png` - `review.png` - `approval.png` - `benchmark.png`
+```bash
+python -m unittest tests.test_sandbox_docker_integration
+```
 
-## Known limitations
-- Container isolation shares the host kernel (use gVisor/Kata/Firecracker for hostile multi-tenant use); disk use inside the workspace copy is not capped.
-- The sandbox image is prebuilt and offline: repositories needing extra dependencies fail as *environment* failures. Python repositories (pytest/unittest) only.
-- Native engine cannot resume a run interrupted by a server restart (it is marked failed). LangGraph with a checkpointer would add that, but is unverified here.
-- The Gemini model names are defaults from memory and may change; set them in `.env`.
-- LangSmith only traces the LangGraph engine; GitPython is not used.
+Frontend tests and production build:
 
-## Future improvements
-Resume interrupted runs (LangGraph + PostgreSQL checkpointer) - more languages in the sandbox - GitHub App authentication - reranking with a cross-encoder - larger benchmark (SWE-bench-style) - WebSocket updates - GitPython behind the existing git interface.
+```bash
+cd frontend
+npm test
+npm run build
+```
+
+## Evaluation
+
+Validate all 20 benchmark tasks inside Docker:
+
+```bash
+cd backend
+python -m app.evaluation.cli validate --executor docker
+```
+
+Run baselines or the full agent pipeline (writes JSON and Markdown reports to `benchmarks/results/`):
+
+```bash
+python -m app.evaluation.cli run --runner noop --executor docker
+python -m app.evaluation.cli run --runner oracle --executor docker
+python -m app.evaluation.cli run --runner agent --executor docker
+```
+
+The `--runner agent` mode requires `GEMINI_API_KEY` and Docker, and refuses `--executor host-trusted` so generated code never executes on the host.
+
+## API Documentation
+
+Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs` when the backend is running.
+
+- **Health**: `GET /health`, `GET /health/db`, `GET /health/vector`, `GET /health/llm`
+- **Auth**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- **Repositories & RAG**: `GET/POST /api/repositories`, `GET/DELETE /api/repositories/{repo_id}`, `GET /api/repositories/{repo_id}/issues`, `POST /api/repositories/{repo_id}/index`, `GET /api/repositories/{repo_id}/search`
+- **Runs & Approval**: `POST /api/runs`, `POST /api/runs/{run_id}/resume`, `GET /api/runs`, `GET /api/runs/{run_id}`, `GET /api/runs/{run_id}/events`, `GET /api/runs/{run_id}/stream` (SSE), `POST /api/runs/{run_id}/approve`, `POST /api/runs/{run_id}/reject`, `GET /api/pull-requests`
+- **Evaluation & Settings**: `GET /api/evaluation/reports`, `GET /api/evaluation/reports/{name}`, `GET /api/settings`
+
+Additional reference notes are in [docs/architecture.md](docs/architecture.md), [docs/api.md](docs/api.md), [docs/evaluation.md](docs/evaluation.md), and [docs/security.md](docs/security.md).

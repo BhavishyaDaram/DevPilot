@@ -9,10 +9,6 @@ const Ctx = createContext<RunsCtx | null>(null);
 
 const POLL_MS = 8000;
 
-/**
- * One shared, polled copy of the run list. It feeds the dashboard, runs table, sidebar badges,
- * notifications and command palette, and doubles as the backend connectivity probe.
- */
 export function RunsProvider({ children }: { children: ReactNode }) {
   const { logout } = useAuth();
   const [runs, setRuns] = useState<RunSummary[] | null>(null);

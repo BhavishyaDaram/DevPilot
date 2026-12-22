@@ -5,7 +5,6 @@ import { RequireAuth } from "./auth";
 import { EmptyState, ButtonLink } from "./components/ui";
 import Layout from "./components/shell/Layout";
 
-// Pages are code-split; the shell, auth and design system load up-front.
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Evaluation = lazy(() => import("./pages/Evaluation"));
 const Indexing = lazy(() => import("./pages/Indexing"));
@@ -24,7 +23,14 @@ const RunTests = lazy(() => import("./pages/run/RunTests"));
 const RunReview = lazy(() => import("./pages/run/RunReview"));
 
 function NotFound() {
-  return <EmptyState icon={<Compass className="h-5 w-5" />} title="Page not found" hint={<>That address doesn't exist. Head back to the <Link className="text-accent underline" to="/">dashboard</Link>.</>} action={<ButtonLink to="/" variant="secondary">Go to dashboard</ButtonLink>} />;
+  return (
+    <EmptyState
+      icon={<Compass className="h-5 w-5" />}
+      title="Page not found"
+      hint={<>That route does not exist. Return to the <Link className="text-accent underline" to="/">dashboard</Link>.</>}
+      action={<ButtonLink to="/" variant="secondary">Back to dashboard</ButtonLink>}
+    />
+  );
 }
 
 export default function App() {

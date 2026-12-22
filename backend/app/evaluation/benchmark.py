@@ -1,21 +1,13 @@
-"""Benchmark loading, workspace preparation, reference-patch application, validation.
-
-Layout (under benchmarks/):
-  sample_repos/<id>/     buggy repo + visible regression tests  <- the ONLY thing an agent ever sees
-  bug_cases/<id>.json    issue text and metadata (no hidden tests, no patch)
-  hidden_tests/<id>/     test_acceptance.py + reference.patch    <- private to the evaluator
-  manifest.json          integrity hashes
-"""
+"""Benchmark task loading, workspace preparation, and integrity validation."""
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.sandbox.execution import COPY_IGNORE, workspace_fingerprint
@@ -51,11 +43,18 @@ def load_tasks(root: str | Path) -> list[Task]:
     for f in sorted((root / "bug_cases").glob("*.json")):
         d = json.loads(f.read_text())
         tasks.append(Task(
-            id=d["id"], title=d["title"], category=d["category"], difficulty=d["difficulty"],
-            issue_title=d["issue_title"], issue_body=d["issue_body"],
-            acceptance_criteria=d["acceptance_criteria"], relevant_files=d["relevant_files"],
+            id=d["id"],
+            title=d["title"],
+            category=d["category"],
+            difficulty=d["difficulty"],
+            issue_title=d["issue_title"],
+            issue_body=d["issue_body"],
+            acceptance_criteria=d["acceptance_criteria"],
+            relevant_files=d["relevant_files"],
             expected_behavior=d["expected_behavior"],
-            repo_dir=root / "sample_repos" / d["id"], hidden_dir=root / "hidden_tests" / d["id"]))
+            repo_dir=root / "sample_repos" / d["id"],
+            hidden_dir=root / "hidden_tests" / d["id"],
+        ))
     return tasks
 
 
@@ -67,15 +66,20 @@ def rm(path: Path) -> None:
 
 
 def prepare_workspace(task: Task, dest: str | Path) -> Path:
-    """Copy ONLY the sample repo for the agent. Hidden tests and patches are never copied."""
+    """Copy only the agent-visible sample repository into dest."""
     dest = Path(dest)
     shutil.copytree(task.repo_dir, dest, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
     return dest
 
 
 def apply_reference_patch(task: Task, workspace: str | Path) -> None:
-    proc = subprocess.run(["git", "apply", "-p1", str(task.patch_path.resolve())], cwd=workspace,
-                          capture_output=True, text=True, timeout=30)
+    proc = subprocess.run(
+        ["git", "apply", "-p1", str(task.patch_path.resolve())],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
     if proc.returncode != 0:
         raise RuntimeError(f"reference patch for {task.id} failed to apply: {proc.stderr.strip()}")
 
@@ -85,11 +89,7 @@ def patch_paths(task: Task) -> list[str]:
 
 
 def build_eval_workspace(task: Task, agent_ws: str | Path, dest: str | Path) -> Path:
-    """Agent output + ORIGINAL visible tests restored + hidden tests injected.
-
-    Restoring tests/ makes test manipulation worthless; hidden tests are added only here,
-    after the agent has finished.
-    """
+    """Restore original visible tests and inject hidden acceptance tests for scoring."""
     dest = Path(dest)
     shutil.copytree(agent_ws, dest, symlinks=True, ignore=shutil.ignore_patterns(*COPY_IGNORE))
     rm(dest / "tests")
@@ -147,9 +147,8 @@ def verify_manifest(tasks: list[Task], manifest: dict) -> list[str]:
     return problems
 
 
-# ----------------------------------------------------------------- validation
 def leak_problems(task: Task) -> list[str]:
-    """The agent-visible repo and the public issue text must not contain private material."""
+    """Verify that private patches and hidden test material do not leak into agent-visible files."""
     problems = []
     for p in task.repo_dir.rglob("*"):
         low = p.name.lower()
@@ -166,8 +165,7 @@ def leak_problems(task: Task) -> list[str]:
 
 
 def validate_task(task: Task, executor) -> dict:
-    """Prove the task is a fair, reproducible bug: buggy fails hidden for the RIGHT reason,
-    the reference patch fixes it, regression tests pass both before and after."""
+    """Verify that a task fails hidden tests before the patch and passes both suites after."""
     problems = list(leak_problems(task))
     info = {"id": task.id}
     with tempfile.TemporaryDirectory() as tmp:

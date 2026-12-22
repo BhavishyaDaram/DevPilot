@@ -1,9 +1,4 @@
-"""TEST DOUBLE ONLY: a stdlib-sqlite3 implementation of the MetadataStore interface.
-
-DevPilot runs on PostgreSQL (app/database/postgres_store.py). This class exists so the pipeline,
-indexer and API logic can be unit-tested where no PostgreSQL server is available; the shared contract
-tests in tests/test_metadata_store.py run against BOTH implementations when a test database is configured.
-"""
+"""SQLite test double implementing the MetadataStore interface for unit tests."""
 from __future__ import annotations
 
 import json
@@ -93,11 +88,13 @@ class SqliteMetadataStore:
         with self._conn() as c:
             c.execute("SELECT 1").fetchone()
 
-    # ---- users
     def create_user(self, username: str, password_hash: str, role: str) -> int:
         with self._conn() as c:
             try:
-                return c.execute("INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)", (username, password_hash, role, _now())).lastrowid
+                return c.execute(
+                    "INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",
+                    (username, password_hash, role, _now()),
+                ).lastrowid
             except sqlite3.IntegrityError:
                 raise StoreError(f"user {username!r} already exists")
 
@@ -110,12 +107,13 @@ class SqliteMetadataStore:
         with self._conn() as c:
             return c.execute("SELECT count(*) FROM users").fetchone()[0]
 
-    # ---- repositories
     def add_repository(self, owner: str, name: str, default_branch: str) -> int:
         with self._conn() as c:
             try:
-                return c.execute("INSERT INTO repositories(owner,name,default_branch,created_at) VALUES(?,?,?,?)",
-                                 (owner, name, default_branch, _now())).lastrowid
+                return c.execute(
+                    "INSERT INTO repositories(owner,name,default_branch,created_at) VALUES(?,?,?,?)",
+                    (owner, name, default_branch, _now()),
+                ).lastrowid
             except sqlite3.IntegrityError:
                 raise StoreError(f"repository {owner}/{name} is already registered")
 
@@ -132,20 +130,23 @@ class SqliteMetadataStore:
         with self._conn() as c:
             c.execute("DELETE FROM repositories WHERE id=?", (repo_id,))
 
-    # ---- runs
     def create_run(self, run_id: str, repository_id: int | None, issue_number: int, state: dict) -> None:
         now = _now()
         with self._conn() as c:
-            c.execute("INSERT INTO runs(id,repository_id,issue_number,status,phase,state_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                      (run_id, repository_id, issue_number, state.get("status", "queued"), state.get("phase", ""), json.dumps(state), now, now))
+            c.execute(
+                "INSERT INTO runs(id,repository_id,issue_number,status,phase,state_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                (run_id, repository_id, issue_number, state.get("status", "queued"), state.get("phase", ""), json.dumps(state), now, now),
+            )
 
     def save_state(self, run_id: str, state: dict) -> None:
         status = state.get("status", "queued")
         now = _now()
         with self._conn() as c:
-            n = c.execute("UPDATE runs SET status=?, phase=?, state_json=?, updated_at=?, finished_at=CASE WHEN ? THEN ? ELSE finished_at END WHERE id=?",
-                          (status, state.get("phase", ""), json.dumps(state), now, status in TERMINAL, now, run_id)).rowcount
-            if n == 0:
+            updated = c.execute(
+                "UPDATE runs SET status=?, phase=?, state_json=?, updated_at=?, finished_at=CASE WHEN ? THEN ? ELSE finished_at END WHERE id=?",
+                (status, state.get("phase", ""), json.dumps(state), now, status in TERMINAL, now, run_id),
+            ).rowcount
+            if updated == 0:
                 raise StoreError(f"unknown run {run_id}")
 
     def get_run(self, run_id: str) -> dict | None:
@@ -153,46 +154,55 @@ class SqliteMetadataStore:
             r = c.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
             if not r:
                 return None
-            d = dict(r)
-            d["state"] = json.loads(d.pop("state_json"))
-            return d
+            data = dict(r)
+            data["state"] = json.loads(data.pop("state_json"))
+            return data
 
     def list_runs(self, limit: int = 100) -> list:
         with self._conn() as c:
-            rows = c.execute("SELECT id,repository_id,issue_number,status,phase,created_at,updated_at,finished_at FROM runs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,))
+            rows = c.execute(
+                "SELECT id,repository_id,issue_number,status,phase,created_at,updated_at,finished_at FROM runs ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (limit,),
+            )
             return [dict(r) for r in rows]
 
-    # ---- execution history
     def add_event(self, run_id: str, type_: str, data: dict | None = None) -> int:
         with self._conn() as c:
-            return c.execute("INSERT INTO run_events(run_id,type,data_json,created_at) VALUES(?,?,?,?)",
-                             (run_id, type_, json.dumps(data or {}), _now())).lastrowid
+            return c.execute(
+                "INSERT INTO run_events(run_id,type,data_json,created_at) VALUES(?,?,?,?)",
+                (run_id, type_, json.dumps(data or {}), _now()),
+            ).lastrowid
 
     def events_after(self, run_id: str, after_id: int = 0, limit: int = 500) -> list:
         with self._conn() as c:
-            rows = c.execute("SELECT id,type,data_json,created_at FROM run_events WHERE run_id=? AND id>? ORDER BY id LIMIT ?", (run_id, after_id, limit))
+            rows = c.execute(
+                "SELECT id,type,data_json,created_at FROM run_events WHERE run_id=? AND id>? ORDER BY id LIMIT ?",
+                (run_id, after_id, limit),
+            )
             return [{"id": r["id"], "type": r["type"], "data": json.loads(r["data_json"]), "created_at": r["created_at"]} for r in rows]
 
-    # ---- approvals and pull requests
     def add_approval(self, run_id: str, decision: str, actor: str, reason: str = "", state_hash: str = "") -> int:
         with self._conn() as c:
-            return c.execute("INSERT INTO approvals(run_id,decision,actor,reason,state_hash,created_at) VALUES(?,?,?,?,?,?)",
-                             (run_id, decision, actor, reason, state_hash, _now())).lastrowid
+            return c.execute(
+                "INSERT INTO approvals(run_id,decision,actor,reason,state_hash,created_at) VALUES(?,?,?,?,?,?)",
+                (run_id, decision, actor, reason, state_hash, _now()),
+            ).lastrowid
 
     def list_approvals(self, run_id: str) -> list:
         with self._conn() as c:
             return [dict(r) for r in c.execute("SELECT * FROM approvals WHERE run_id=? ORDER BY id", (run_id,))]
 
     def add_pull_request(self, run_id: str, number: int | None, url: str, branch: str) -> None:
-        with self._conn() as c:  # one PR per run: a second call is a no-op (idempotent)
-            c.execute("INSERT OR IGNORE INTO pull_requests(run_id,number,url,branch,created_at) VALUES(?,?,?,?,?)",
-                      (run_id, number, url, branch, _now()))
+        with self._conn() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO pull_requests(run_id,number,url,branch,created_at) VALUES(?,?,?,?,?)",
+                (run_id, number, url, branch, _now()),
+            )
 
     def list_pull_requests(self) -> list:
         with self._conn() as c:
             return [dict(r) for r in c.execute("SELECT * FROM pull_requests ORDER BY id DESC")]
 
-    # ---- indexing bookkeeping
     def get_indexed_files(self, repo_id: int, branch: str) -> dict:
         with self._conn() as c:
             rows = c.execute("SELECT file_path,file_hash FROM indexed_files WHERE repository_id=? AND branch=?", (repo_id, branch))
@@ -200,8 +210,10 @@ class SqliteMetadataStore:
 
     def set_indexed_file(self, repo_id: int, branch: str, path: str, file_hash: str, chunk_count: int) -> None:
         with self._conn() as c:
-            c.execute("INSERT OR REPLACE INTO indexed_files(repository_id,branch,file_path,file_hash,chunk_count,indexed_at) VALUES(?,?,?,?,?,?)",
-                      (repo_id, branch, path, file_hash, chunk_count, _now()))
+            c.execute(
+                "INSERT OR REPLACE INTO indexed_files(repository_id,branch,file_path,file_hash,chunk_count,indexed_at) VALUES(?,?,?,?,?,?)",
+                (repo_id, branch, path, file_hash, chunk_count, _now()),
+            )
 
     def remove_indexed_file(self, repo_id: int, branch: str, path: str) -> None:
         with self._conn() as c:
@@ -211,11 +223,23 @@ class SqliteMetadataStore:
         with self._conn() as c:
             c.execute("DELETE FROM indexed_files WHERE repository_id=?", (repo_id,))
 
-    def set_index_status(self, repo_id: int, branch: str, status: str, *, commit_sha: str = "", files_indexed: int = 0,
-                         chunks: int = 0, embedding_model: str = "", error: str = "") -> None:
+    def set_index_status(
+        self,
+        repo_id: int,
+        branch: str,
+        status: str,
+        *,
+        commit_sha: str = "",
+        files_indexed: int = 0,
+        chunks: int = 0,
+        embedding_model: str = "",
+        error: str = "",
+    ) -> None:
         with self._conn() as c:
-            c.execute("INSERT OR REPLACE INTO index_status(repository_id,branch,status,commit_sha,files_indexed,chunks,embedding_model,last_indexed_at,error) VALUES(?,?,?,?,?,?,?,?,?)",
-                      (repo_id, branch, status, commit_sha, files_indexed, chunks, embedding_model, _now() if status == "ready" else None, error[:1000]))
+            c.execute(
+                "INSERT OR REPLACE INTO index_status(repository_id,branch,status,commit_sha,files_indexed,chunks,embedding_model,last_indexed_at,error) VALUES(?,?,?,?,?,?,?,?,?)",
+                (repo_id, branch, status, commit_sha, files_indexed, chunks, embedding_model, _now() if status == "ready" else None, error[:1000]),
+            )
 
     def get_index_status(self, repo_id: int) -> dict | None:
         with self._conn() as c:

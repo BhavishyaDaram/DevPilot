@@ -1,12 +1,4 @@
-"""Run a command in an isolated container against a private COPY of the workspace.
-
-Guarantees:
-  * Repository code never runs on the host; if Docker is unusable the result is
-    `sandbox_error` (there is no host fallback).
-  * The real workspace is never mounted, so tests cannot tamper with it.
-  * `passed` requires exit code 0 AND at least one test confirmed passing.
-  * The container and the scratch copy are always removed.
-"""
+"""Execute test commands in an isolated Docker container against a temporary copy of the workspace."""
 from __future__ import annotations
 
 import hashlib
@@ -55,21 +47,21 @@ class SandboxResult:
 
 
 def parse_test_counts(output: str, framework: str) -> dict:
-    c = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0}
+    counts = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0}
     if framework == "pytest":
         for n, word in re.findall(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)\b", output[-3000:]):
             key = {"passed": "passed", "failed": "failed", "skipped": "skipped"}.get(word, "errors" if word.startswith("error") else None)
             if key:
-                c[key] += int(n)
-    else:  # unittest
-        m = re.search(r"^Ran (\d+) tests?", output, re.M)
-        ran = int(m.group(1)) if m else 0
+                counts[key] += int(n)
+    else:
+        match = re.search(r"^Ran (\d+) tests?", output, re.M)
+        ran = int(match.group(1)) if match else 0
         for key, n in re.findall(r"(failures|errors|skipped)=(\d+)", output[-500:]):
-            c["failed" if key == "failures" else key] += int(n)
-        c["passed"] = max(ran - c["failed"] - c["errors"] - c["skipped"], 0)
-        c["ran"] = ran
-    c["total"] = c["passed"] + c["failed"] + c["errors"] + c["skipped"]
-    return c
+            counts["failed" if key == "failures" else key] += int(n)
+        counts["passed"] = max(ran - counts["failed"] - counts["errors"] - counts["skipped"], 0)
+        counts["ran"] = ran
+    counts["total"] = counts["passed"] + counts["failed"] + counts["errors"] + counts["skipped"]
+    return counts
 
 
 def _classify(rc: int, timed_out: bool, oom: bool, framework: str, counts: dict) -> tuple[str, str | None]:
@@ -94,13 +86,12 @@ def _classify(rc: int, timed_out: bool, oom: bool, framework: str, counts: dict)
     return ERROR, f"test run did not complete normally (exit {rc})"
 
 
-classify_exit = _classify  # public alias for the evaluation executors
+classify_exit = _classify
 
 
 def _copy_workspace(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, symlinks=True, ignore=shutil.ignore_patterns(*COPY_IGNORE))
-    # Make the private copy writable for the unprivileged container user.
-    # Symlinks are skipped so chmod can never touch a file outside the copy.
+    # Grant write permissions on the copy for the unprivileged container UID; skip symlinks.
     for dirpath, dirnames, filenames in os.walk(dst):
         for name in [*dirnames, *filenames]:
             p = os.path.join(dirpath, name)
@@ -110,7 +101,7 @@ def _copy_workspace(src: Path, dst: Path) -> None:
 
 
 def workspace_fingerprint(root: str | Path) -> str:
-    """Stable hash of all non-ignored regular files; detects 'coder changed nothing'."""
+    """Compute a SHA-256 hash over all non-ignored regular files in root."""
     root_r = Path(root).resolve()
     h = hashlib.sha256()
     for p in _walk(root_r):
@@ -120,8 +111,14 @@ def workspace_fingerprint(root: str | Path) -> str:
 
 
 def execute_in_sandbox(
-    manager: DockerManager, workspace: str | Path, command: list, framework: str, *,
-    run_id: str, attempt: int = 0, policy: SandboxPolicy | None = None,
+    manager: DockerManager,
+    workspace: str | Path,
+    command: list,
+    framework: str,
+    *,
+    run_id: str,
+    attempt: int = 0,
+    policy: SandboxPolicy | None = None,
 ) -> SandboxResult:
     policy = policy or SandboxPolicy()
     base = dict(command=list(command), image=policy.image)
@@ -129,11 +126,13 @@ def execute_in_sandbox(
         policy.validate()
     except PolicyError as exc:
         return SandboxResult(SANDBOX_ERROR, None, reason=f"policy rejected: {exc}", **base)
+
     ws = Path(workspace).resolve()
     if not ws.is_dir():
         return SandboxResult(SANDBOX_ERROR, None, reason="workspace is not a directory", **base)
     if "docker.sock" in str(ws):
         return SandboxResult(SANDBOX_ERROR, None, reason="refusing to mount a docker socket path", **base)
+
     try:
         manager.check_available()
         if not manager.image_exists(policy.image):
@@ -142,7 +141,7 @@ def execute_in_sandbox(
         return SandboxResult(SANDBOX_ERROR, None, reason=str(exc), **base)
 
     name = f"devpilot-{run_id}-{attempt}-{uuid.uuid4().hex[:8]}"
-    parent = Path(tempfile.mkdtemp(prefix="devpilot-sbx-"))  # 0700; holds the copy
+    parent = Path(tempfile.mkdtemp(prefix="devpilot-sbx-"))
     scratch = parent / "workspace"
     started = time.monotonic()
     try:
@@ -154,13 +153,28 @@ def execute_in_sandbox(
         counts = parse_test_counts(f"{out.stdout}\n{out.stderr}", framework)
         status, reason = _classify(out.returncode, out.timed_out, oom, framework, counts)
         return SandboxResult(
-            status, None if out.timed_out else out.returncode, out.stdout, out.stderr,
-            round(time.monotonic() - started, 3), out.timed_out, oom, out.dropped_bytes > 0,
-            counts, name, reason=reason, **base,
+            status,
+            None if out.timed_out else out.returncode,
+            out.stdout,
+            out.stderr,
+            round(time.monotonic() - started, 3),
+            out.timed_out,
+            oom,
+            out.dropped_bytes > 0,
+            counts,
+            name,
+            reason=reason,
+            **base,
         )
-    except Exception as exc:  # any failure around the container is a sandbox error, never a host fallback
-        return SandboxResult(SANDBOX_ERROR, None, container_name=name, reason=f"{type(exc).__name__}: {exc}",
-                             duration_seconds=round(time.monotonic() - started, 3), **base)
+    except Exception as exc:
+        return SandboxResult(
+            SANDBOX_ERROR,
+            None,
+            container_name=name,
+            reason=f"{type(exc).__name__}: {exc}",
+            duration_seconds=round(time.monotonic() - started, 3),
+            **base,
+        )
     finally:
         manager.remove(name)
         shutil.rmtree(parent, ignore_errors=True)

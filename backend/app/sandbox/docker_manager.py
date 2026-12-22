@@ -1,10 +1,4 @@
-"""Thin, injectable wrapper over the `docker` CLI (argument lists only, never a shell).
-
-Uses the CLI rather than the Docker SDK so the exact security flags are visible
-and unit-testable. Output capture is bounded so a runaway test cannot exhaust
-host memory; the wall-clock timeout kills the client, then the caller removes
-the container.
-"""
+"""Wrapper around the docker CLI for running and managing sandbox containers."""
 from __future__ import annotations
 
 import subprocess
@@ -14,7 +8,7 @@ from typing import Callable
 
 
 class SandboxUnavailable(RuntimeError):
-    """Docker is missing or not usable. Callers must NOT fall back to host execution."""
+    """Raised when Docker is unavailable; callers must not fall back to host execution."""
 
 
 @dataclass
@@ -34,23 +28,24 @@ def default_runner(argv: list, timeout: float | None, max_bytes: int, cwd: str |
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env)
     except FileNotFoundError as exc:
         raise SandboxUnavailable(f"{argv[0]} executable not found") from exc
+
     bufs = [bytearray(), bytearray()]
     dropped = [0, 0]
 
-    def pump(stream, i):
+    def pump(stream, index):
         while True:
             chunk = stream.read1(65536)
             if not chunk:
                 return
-            room = max_bytes - len(bufs[i])
+            room = max_bytes - len(bufs[index])
             if room > 0:
-                bufs[i] += chunk[:room]
-            dropped[i] += max(len(chunk) - max(room, 0), 0)
+                bufs[index] += chunk[:room]
+            dropped[index] += max(len(chunk) - max(room, 0), 0)
 
-    threads = [threading.Thread(target=pump, args=(s, i), daemon=True)
-               for i, s in enumerate((proc.stdout, proc.stderr))]
-    for t in threads:
-        t.start()
+    threads = [threading.Thread(target=pump, args=(s, i), daemon=True) for i, s in enumerate((proc.stdout, proc.stderr))]
+    for thread in threads:
+        thread.start()
+
     timed_out = False
     try:
         proc.wait(timeout=timeout)
@@ -58,10 +53,12 @@ def default_runner(argv: list, timeout: float | None, max_bytes: int, cwd: str |
         timed_out = True
         proc.kill()
         proc.wait()
-    for t in threads:
-        t.join(timeout=5)
+
+    for thread in threads:
+        thread.join(timeout=5)
     for stream in (proc.stdout, proc.stderr):
         stream.close()
+
     return RunOutput(
         returncode=proc.returncode,
         stdout=bufs[0].decode("utf-8", errors="replace"),
@@ -94,7 +91,6 @@ class DockerManager:
         return out.returncode == 0 and out.stdout.strip() == "true"
 
     def remove(self, name: str) -> None:
-        """Best-effort forced removal (also stops a still-running container)."""
         try:
             self._run(["docker", "rm", "-f", name], 30, 10_000)
         except Exception:

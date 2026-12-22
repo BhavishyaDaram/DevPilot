@@ -1,4 +1,4 @@
-"""Embedding service. Configured separately from the chat LLM."""
+"""Embedding providers with batching, retry backoff, and dimension verification."""
 from __future__ import annotations
 
 import hashlib
@@ -41,11 +41,11 @@ def split_identifier_words(text: str) -> list:
 
 
 class HashingEmbedder:
-    """Deterministic OFFLINE lexical embedder (feature hashing). NOT semantic: it exists so the RAG
-    pipeline can be tested and run without an API key. Production uses GeminiEmbedder."""
+    """Deterministic lexical embedder used in unit tests without an API key."""
 
     def __init__(self, dimension: int = 256):
-        self.model_name, self.dimension = f"hashing-{dimension}", dimension
+        self.model_name = f"hashing-{dimension}"
+        self.dimension = dimension
 
     def _vec(self, text: str) -> list:
         v = [0.0] * self.dimension
@@ -68,12 +68,19 @@ def _is_retryable(exc: Exception) -> bool:
 
 
 class GeminiEmbedder:
-    """Google Gemini embeddings via google-genai, with batching, backoff on rate limits and
-    dimension verification. `client`/`config_factory`/`sleep` are injectable for tests."""
+    """Google Gemini embeddings client via google-genai."""
 
-    def __init__(self, api_key: str = "", model: str = "gemini-embedding-001", dimension: int = 768,
-                 batch_size: int = 64, max_retries: int = 5, client=None, config_factory: Callable | None = None,
-                 sleep: Callable[[float], None] = time.sleep):
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = "gemini-embedding-001",
+        dimension: int = 768,
+        batch_size: int = 64,
+        max_retries: int = 5,
+        client=None,
+        config_factory: Callable | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         if client is None:
             if not api_key:
                 raise EmbeddingError("GEMINI_API_KEY is not set")
@@ -81,12 +88,20 @@ class GeminiEmbedder:
             client = genai.Client(api_key=api_key)
         if config_factory is None:
             from google.genai import types
-            config_factory = lambda task: types.EmbedContentConfig(task_type=task, output_dimensionality=dimension)  # noqa: E731
-        self._client, self._config, self._sleep = client, config_factory, sleep
-        self.model_name, self.dimension = model, dimension
-        self._batch, self._retries = max(1, min(batch_size, GEMINI_MAX_BATCH)), max_retries
+
+            def config_factory(task: str):
+                return types.EmbedContentConfig(task_type=task, output_dimensionality=dimension)
+
+        self._client = client
+        self._config = config_factory
+        self._sleep = sleep
+        self.model_name = model
+        self.dimension = dimension
+        self._batch = max(1, min(batch_size, GEMINI_MAX_BATCH))
+        self._retries = max_retries
 
     def _call(self, texts: list, task: str) -> list:
+        vecs = []
         for attempt in range(self._retries + 1):
             try:
                 resp = self._client.models.embed_content(model=self.model_name, contents=texts, config=self._config(task))

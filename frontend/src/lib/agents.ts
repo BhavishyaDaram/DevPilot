@@ -1,7 +1,6 @@
 import type { RunState } from "../types";
 import { isActive } from "./format";
 
-/** The five specialised agents shown in the live workspace. */
 export const AGENTS = ["Planner", "Coder", "Tester", "Debugger", "Reviewer"] as const;
 export type AgentName = (typeof AGENTS)[number];
 export type AgentState = "pending" | "running" | "completed" | "failed" | "retrying";
@@ -9,16 +8,12 @@ export type AgentState = "pending" | "running" | "completed" | "failed" | "retry
 export interface AgentStatus {
   name: AgentName;
   state: AgentState;
-  /** How many recorded executions this agent has had in this run. */
   attempts: number;
   durationSeconds: number | null;
-  /** The agent's own latest output (or input) summary, straight from the backend. */
   summary: string;
-  /** Short caption when there is nothing to report (never invented activity). */
   note: string;
 }
 
-/** Map a backend agent label (e.g. "Docker sandbox") to one of the five agents. */
 export function normalizeAgent(raw: string): AgentName | null {
   const a = raw.toLowerCase();
   if (a.includes("plan")) return "Planner";
@@ -31,10 +26,6 @@ export function normalizeAgent(raw: string): AgentName | null {
 
 const PHASE_AGENT: Record<string, AgentName> = { plan: "Planner", code: "Coder", validate: "Tester", review: "Reviewer" };
 
-/**
- * Derive each agent's state strictly from what the backend reported: recorded stages first,
- * then structured run state (plan, test runs, diagnoses, review). Nothing is simulated.
- */
 export function deriveAgents(s: RunState, status: string, phase: string): AgentStatus[] {
   const stages = s.stages ?? [];
   const active = isActive(status);
@@ -54,7 +45,6 @@ export function deriveAgents(s: RunState, status: string, phase: string): AgentS
       return { ...base, state, durationSeconds: total > 0 ? total : null, summary: latest.error || latest.output_summary || latest.input_summary };
     }
 
-    // No stage record: fall back to structured state the backend already exposes.
     if (name === "Planner" && s.plan.issue_summary) return { ...base, state: "completed", attempts: 1, summary: s.plan.issue_summary };
     if (name === "Coder" && (s.diff.files?.length ?? 0) > 0) return { ...base, state: "completed", attempts: 1, summary: `${s.diff.files?.length} file(s) changed` };
     if (name === "Tester" && s.test_runs.length > 0) {

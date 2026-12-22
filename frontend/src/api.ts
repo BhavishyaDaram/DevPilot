@@ -13,7 +13,6 @@ http.interceptors.request.use((cfg) => {
   return cfg;
 });
 
-/** Turn any failure into a short message that is safe to show to the user. */
 export function apiError(e: unknown): string {
   if (axios.isAxiosError(e)) {
     const err = e as AxiosError<{ detail?: unknown }>;
@@ -23,7 +22,7 @@ export function apiError(e: unknown): string {
       if (Array.isArray(d)) return d.map((x: { msg?: string }) => x.msg ?? "invalid input").join("; ");
       return `Request failed (${err.response.status})`;
     }
-    return "Cannot reach the DevPilot backend. Is it running on port 8000?";
+    return "Cannot reach the DevPilot backend on port 8000.";
   }
   return e instanceof Error ? e.message : "Unexpected error";
 }
@@ -53,11 +52,17 @@ export const api = {
   settings: () => http.get<SettingsView>("/settings").then((r) => r.data),
 };
 
-/** Streams run events over Server-Sent Events using fetch (so the token travels in a header, not the URL). */
 export async function streamRunEvents(
-  runId: string, after: number, onEvents: (events: RunEvent[]) => void, signal: AbortSignal, parse: (b: string) => { events: RunEvent[]; ended: boolean; rest: string },
+  runId: string,
+  after: number,
+  onEvents: (events: RunEvent[]) => void,
+  signal: AbortSignal,
+  parse: (b: string) => { events: RunEvent[]; ended: boolean; rest: string },
 ): Promise<"ended" | "closed"> {
-  const res = await fetch(`${BASE_URL}/api/runs/${runId}/stream?after=${after}`, { headers: { Authorization: `Bearer ${getToken() ?? ""}` }, signal });
+  const res = await fetch(`${BASE_URL}/api/runs/${runId}/stream?after=${after}`, {
+    headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+    signal,
+  });
   if (!res.ok || !res.body) throw new Error(`stream failed (${res.status})`);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -73,5 +78,4 @@ export async function streamRunEvents(
   }
 }
 
-/** True when the request never reached the backend (connection refused, DNS, offline). */
 export const isNetworkError = (e: unknown): boolean => axios.isAxiosError(e) && !e.response;

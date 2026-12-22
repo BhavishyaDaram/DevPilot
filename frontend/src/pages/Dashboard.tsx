@@ -16,10 +16,9 @@ import type { RunSummary } from "../types";
 
 function greeting(): string {
   const h = new Date().getHours();
-  return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** Live pipeline + activity feed for the most relevant run (an active one if any, otherwise the newest). */
 function LatestRun({ summary }: { summary: RunSummary }) {
   const key = [summary.id, summary.status, summary.phase];
   const run = useAsync(() => api.run(summary.id), key);
@@ -28,7 +27,7 @@ function LatestRun({ summary }: { summary: RunSummary }) {
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       <Card className="lg:col-span-2">
-        <CardHeader title="Agent status" description={`#${summary.issue_number} ${summary.title || ""} · ${summary.owner}/${summary.repo}`}
+        <CardHeader title="Latest run agents" description={`#${summary.issue_number} ${summary.title || ""} · ${summary.owner}/${summary.repo}`}
           actions={<><Badge status={summary.status} /><ButtonLink to={`/runs/${summary.id}`} variant="secondary" size="sm" icon={<ArrowRight className="h-3.5 w-3.5" />}>Open</ButtonLink></>} />
         <CardBody>
           {run.error && run.data === null ? <ErrorState message={run.error} onRetry={run.reload} compact />
@@ -70,8 +69,8 @@ export default function Dashboard() {
       <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted">{greeting()}, <span className="font-medium text-fg">{user?.username}</span></p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Control center</h1>
-          <p className="mt-1.5 text-sm text-muted">{counts.approval > 0 ? <><span className="font-medium text-warn">{counts.approval} {counts.approval === 1 ? "run needs" : "runs need"} your approval.</span> Review and decide.</> : counts.active > 0 ? `${counts.active} agent ${counts.active === 1 ? "run is" : "runs are"} working right now.` : "Everything is quiet. Start a task from a GitHub issue."}</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Overview</h1>
+          <p className="mt-1.5 text-sm text-muted">{counts.approval > 0 ? <><span className="font-medium text-warn">{counts.approval} {counts.approval === 1 ? "run needs" : "runs need"} your approval.</span> Review and decide.</> : counts.active > 0 ? `${counts.active} ${counts.active === 1 ? "run is" : "runs are"} currently in progress.` : "Start a new task from any connected GitHub issue."}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={refresh}>Refresh</Button>

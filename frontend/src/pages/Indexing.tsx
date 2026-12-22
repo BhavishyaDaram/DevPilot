@@ -74,7 +74,7 @@ export default function Indexing() {
   const anyIndexing = list.some((r) => r.index?.status === "indexing");
   const reload = repos.reload;
 
-  useEffect(() => {   // refresh while any repository is being indexed
+  useEffect(() => {
     if (!anyIndexing) return;
     const t = setInterval(reload, 2000);
     return () => clearInterval(t);

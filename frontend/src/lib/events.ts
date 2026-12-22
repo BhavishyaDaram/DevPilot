@@ -1,10 +1,15 @@
 import type { RunEvent, StageRecord } from "../types";
 
-/** Ordered pipeline phases shown by the execution monitor. */
 export const PHASES = ["acquire", "analyze", "plan", "branch", "code", "validate", "review", "approval"] as const;
 export const PHASE_LABELS: Record<string, string> = {
-  acquire: "Fetch issue & clone", analyze: "Inspect & index (RAG)", plan: "Planner", branch: "Create branch",
-  code: "Coder", validate: "Docker tests / debug loop", review: "Independent review", approval: "Human approval",
+  acquire: "Fetch issue & clone",
+  analyze: "Inspect & index (RAG)",
+  plan: "Planner",
+  branch: "Create branch",
+  code: "Coder",
+  validate: "Docker tests / debug loop",
+  review: "Independent review",
+  approval: "Human approval",
 };
 
 export function phaseState(phase: string, status: string, index: number): "done" | "active" | "todo" | "failed" {
@@ -35,7 +40,6 @@ export function stageProgressState(phase: string, status: string, index: number,
 
 const str = (v: unknown): string => (typeof v === "string" ? v : v === undefined || v === null ? "" : String(v));
 
-/** One human-readable line per execution event (the activity timeline). */
 export function describeEvent(e: RunEvent): { agent: string; text: string } {
   const d = e.data;
   switch (e.type) {
@@ -71,7 +75,6 @@ export function describeEvent(e: RunEvent): { agent: string; text: string } {
   }
 }
 
-/** Parse a Server-Sent-Events text buffer; returns complete events plus the unconsumed remainder. */
 export function parseSse(buffer: string): { events: RunEvent[]; ended: boolean; rest: string } {
   const events: RunEvent[] = [];
   let ended = false;
@@ -81,7 +84,7 @@ export function parseSse(buffer: string): { events: RunEvent[]; ended: boolean; 
     if (block.startsWith("event: end")) { ended = true; continue; }
     const line = block.split("\n").find((l) => l.startsWith("data: "));
     if (!line) continue;
-    try { events.push(JSON.parse(line.slice(6)) as RunEvent); } catch { /* ignore a malformed frame */ }
+    try { events.push(JSON.parse(line.slice(6)) as RunEvent); } catch { /* ignore malformed frame */ }
   }
   return { events, ended, rest };
 }

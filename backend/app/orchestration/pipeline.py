@@ -1,10 +1,4 @@
-"""DevPilot workflow engine (the Supervisor).
-
-Shared typed state (RunState) flows through discrete steps; every step persists the state and emits execution events.
-    acquire -> analyze(index) -> plan -> branch -> code -> validate(test/debug/retry loop) -> review -> [HUMAN APPROVAL] -> publish
-The ONLY code path that pushes a branch or opens a pull request is `approve()`, which re-verifies tests, review and
-that the reviewed code is byte-identical to what is committed. The steps are also exposed individually (`run_step`)
-so the same logic can be wired into LangGraph nodes (see langgraph_graph.py)."""
+"""DevPilot workflow engine coordinating repository acquisition, agents, sandbox testing, review, and approval."""
 from __future__ import annotations
 
 import re
@@ -46,8 +40,15 @@ STAGE_AGENTS = {
 }
 RESUMABLE_STATUSES = {"failed", "tests_failed", "environment_failure", "sandbox_error", "review_rejected"}
 TRANSIENT_GITHUB_CODES = {"network_error", "timeout"}
-LOOP_TO_STATUS = {"ready_for_review": None, "retries_exhausted": "tests_failed", "environment_failure": "environment_failure",
-                  "sandbox_error": "sandbox_error", "no_progress": "tests_failed", "coder_error": "failed", "timeout": "failed"}
+LOOP_TO_STATUS = {
+    "ready_for_review": None,
+    "retries_exhausted": "tests_failed",
+    "environment_failure": "environment_failure",
+    "sandbox_error": "sandbox_error",
+    "no_progress": "tests_failed",
+    "coder_error": "failed",
+    "timeout": "failed",
+}
 
 
 def _utc_now() -> str:
@@ -58,19 +59,21 @@ def _elapsed(started_iso: str, finished_iso: str) -> float | None:
     if not started_iso or not finished_iso:
         return None
     try:
-        return round(max(0.0, (datetime.fromisoformat(finished_iso) - datetime.fromisoformat(started_iso)).total_seconds()), 3)
+        delta = (datetime.fromisoformat(finished_iso) - datetime.fromisoformat(started_iso)).total_seconds()
+        return round(max(0.0, delta), 3)
     except ValueError:
         return None
 
 
 class ApprovalError(RuntimeError):
-    """Approval/publish refused (wrong state, failed checks, or the code changed after review)."""
+    """Raised when approval or publishing cannot proceed."""
 
 
 class StageFailure(Exception):
     def __init__(self, status: str, message: str):
         super().__init__(message)
-        self.status, self.message = status, message
+        self.status = status
+        self.message = message
 
 
 @dataclass
@@ -120,14 +123,36 @@ class RunState:
 
 
 class Pipeline:
-    def __init__(self, *, store, github, llm, vectors, run_tests, workspace_root: str, github_token: str = "",
-                 clone=None, push=push_branch, max_retries: int = 3, max_review_rounds: int = 1, require_tests: bool = True,
-                 workflow_engine: str = "native"):
-        self.store, self.github, self.llm, self.vectors = store, github, llm, vectors
-        self.run_tests, self.workspace_root, self.token = run_tests, workspace_root, github_token
+    def __init__(
+        self,
+        *,
+        store,
+        github,
+        llm,
+        vectors,
+        run_tests,
+        workspace_root: str,
+        github_token: str = "",
+        clone=None,
+        push=push_branch,
+        max_retries: int = 3,
+        max_review_rounds: int = 1,
+        require_tests: bool = True,
+        workflow_engine: str = "native",
+    ):
+        self.store = store
+        self.github = github
+        self.llm = llm
+        self.vectors = vectors
+        self.run_tests = run_tests
+        self.workspace_root = workspace_root
+        self.token = github_token
         self._custom_clone = clone is not None
         self.clone = clone or (lambda url, root, run_id, token: clone_repository(url, root, run_id, token=token or None))
-        self.push, self.max_retries, self.max_review_rounds, self.require_tests = push, max_retries, max_review_rounds, require_tests
+        self.push = push
+        self.max_retries = max_retries
+        self.max_review_rounds = max_review_rounds
+        self.require_tests = require_tests
         self.workflow_engine = workflow_engine if workflow_engine in ("native", "langgraph") else "native"
         self._checkpointer = self._init_checkpointer() if self.workflow_engine == "langgraph" else None
         self._locks: dict = {}
@@ -139,7 +164,6 @@ class Pipeline:
         from langgraph.checkpoint.memory import MemorySaver
         return MemorySaver()
 
-    # ------------------------------------------------------------ helpers
     def _lock(self, run_id: str):
         with self._guard:
             return self._locks.setdefault(run_id, threading.Lock())
@@ -167,8 +191,16 @@ class Pipeline:
         if repo is None:
             raise KeyError(f"repository {repository_id}")
         run_id = uuid.uuid4().hex[:12]
-        state = RunState(run_id, repository_id, repo["owner"], repo["name"], issue_number, requested_by,
-                         default_branch=repo["default_branch"], workflow_engine=self.workflow_engine)
+        state = RunState(
+            run_id,
+            repository_id,
+            repo["owner"],
+            repo["name"],
+            issue_number,
+            requested_by,
+            default_branch=repo["default_branch"],
+            workflow_engine=self.workflow_engine,
+        )
         self.store.create_run(run_id, repository_id, issue_number, state.to_dict())
         self._ev(state, "run_created", {"repository": f"{repo['owner']}/{repo['name']}", "issue": issue_number, "engine": self.workflow_engine})
         return run_id
@@ -177,8 +209,13 @@ class Pipeline:
         meter = self._meters.setdefault(state.run_id, TokenMeter(self.llm))
         retriever = Retriever(self.vectors) if state.repository_id is not None else None
         ctx = ContextProvider(retriever, state.repository_id, f"{state.owner}/{state.repo}", state.default_branch)
-        return (PlannerAgent(meter, ctx), CoderAgent(meter, ctx), DebuggerAgent(meter, ctx),
-                ReviewerAgent(meter, ctx, self.require_tests), meter)
+        return (
+            PlannerAgent(meter, ctx),
+            CoderAgent(meter, ctx),
+            DebuggerAgent(meter, ctx),
+            ReviewerAgent(meter, ctx, self.require_tests),
+            meter,
+        )
 
     def _retry_transient(self, fn, *, tool_calls: list, name: str, attempts: int = 3):
         last_exc = None
@@ -197,19 +234,22 @@ class Pipeline:
         assert last_exc is not None
         raise last_exc
 
-    # ------------------------------------------------------------ steps
     def _step_acquire(self, state: RunState, tool_calls: list | None = None) -> str:
         calls = tool_calls if tool_calls is not None else []
         meta, issue = self._retry_transient(
             lambda: validate_repository_and_issue(self.github, state.owner, state.repo, state.issue_number),
-            tool_calls=calls, name="github.validate_repository_and_issue",
+            tool_calls=calls,
+            name="github.validate_repository_and_issue",
         )
         state.issue = issue.to_dict()
         state.default_branch = meta.default_branch
         state.capabilities = check_token_capabilities(meta)
         self._ev(state, "issue_fetched", {
-            "title": issue.title, "labels": issue.labels, "state": issue.state,
-            "default_branch": meta.default_branch, "private": meta.private,
+            "title": issue.title,
+            "labels": issue.labels,
+            "state": issue.state,
+            "default_branch": meta.default_branch,
+            "private": meta.private,
         })
 
         ws_existing = Path(state.workspace) if state.workspace else None
@@ -222,6 +262,7 @@ class Pipeline:
             shutil.rmtree(stale_run_dir, ignore_errors=True)
 
         clone_url = f"https://github.com/{state.owner}/{state.repo}"
+
         def do_clone():
             if self._custom_clone:
                 return self.clone(clone_url, self.workspace_root, state.run_id, self.token)
@@ -240,7 +281,9 @@ class Pipeline:
                 calls.append({"tool": "git.clone_repository", "status": "ok", "duration_seconds": round(time.monotonic() - t1, 3), "detail": f"retry branch={info.get('default_branch')}"})
             else:
                 raise
-        state.workspace, state.head_commit = info["path"], info["head_commit"]
+
+        state.workspace = info["path"]
+        state.head_commit = info["head_commit"]
         self._ev(state, "repository_cloned", {"commit": state.head_commit, "branch": state.default_branch})
         return f"Fetched #{state.issue_number} ({issue.title[:60]}) and cloned {state.default_branch}@{state.head_commit[:8]}"
 
@@ -251,14 +294,20 @@ class Pipeline:
         state.project = {**info["project"], "file_count": info["file_count"], "top_level_dirs": info["top_level_dirs"]}
         calls.append({"tool": "repository.inspect", "status": "ok", "duration_seconds": round(time.monotonic() - t0, 3), "detail": f"{state.project.get('primary_language')} ({state.project.get('test_framework') or 'none'})"})
         self._ev(state, "repository_inspected", state.project)
+
         if state.repository_id is not None:
             t1 = time.monotonic()
             rep = RepositoryIndexer(self.vectors, self.store).index(
-                state.repository_id, f"{state.owner}/{state.repo}", state.default_branch, state.workspace, state.head_commit)
+                state.repository_id,
+                f"{state.owner}/{state.repo}",
+                state.default_branch,
+                state.workspace,
+                state.head_commit,
+            )
             state.index = {k: (len(v) if isinstance(v, list) else v) for k, v in rep.to_dict().items() if k != "skipped"}
             state.index["status"] = rep.status
             calls.append({"tool": "rag.index", "status": rep.status, "duration_seconds": round(time.monotonic() - t1, 3), "detail": f"+{state.index.get('added', 0)} ~{state.index.get('modified', 0)} ={state.index.get('unchanged', 0)}"})
-            self._ev(state, "indexing_finished", state.index)   # indexing problems never block a run: retrieval falls back to keyword search
+            self._ev(state, "indexing_finished", state.index)
         return f"{state.project.get('primary_language', 'unknown')} project, {state.project.get('file_count', 0)} files, test={state.project.get('test_framework') or 'none'}"
 
     def _step_plan(self, state: RunState, planner: PlannerAgent, tool_calls: list | None = None) -> str:
@@ -285,6 +334,7 @@ class Pipeline:
         elif state.branch and not branch_exists_local(state.workspace, state.branch) and not self._custom_clone:
             if branch_exists_remote(state.workspace, state.branch, token=self.token or None):
                 candidate = f"{base_name}-{uuid.uuid4().hex[:4]}"
+
         res = create_branch(state.workspace, candidate)
         state.branch = res["branch"]
         calls.append({"tool": "git.create_branch", "status": "ok", "duration_seconds": round(time.monotonic() - t0, 3), "detail": f"{state.branch} ({'created' if res.get('created', True) else 'reused'})"})
@@ -301,9 +351,19 @@ class Pipeline:
 
     def _recorded_tests(self, state: RunState, attempt: int):
         res = self.run_tests(state.workspace, attempt, state.run_id)
-        rec = {"seq": len(state.test_runs), "attempt": attempt, "status": res.status, "exit_code": res.exit_code, "tests": res.tests,
-               "duration_seconds": res.duration_seconds, "timed_out": res.timed_out, "oom_killed": res.oom_killed,
-               "reason": res.reason, "container": res.container_name, "output_tail": res.output[-4000:]}
+        rec = {
+            "seq": len(state.test_runs),
+            "attempt": attempt,
+            "status": res.status,
+            "exit_code": res.exit_code,
+            "tests": res.tests,
+            "duration_seconds": res.duration_seconds,
+            "timed_out": res.timed_out,
+            "oom_killed": res.oom_killed,
+            "reason": res.reason,
+            "container": res.container_name,
+            "output_tail": res.output[-4000:],
+        }
         state.test_runs.append(rec)
         self._save(state)
         self._ev(state, "tests_finished", {k: rec[k] for k in ("seq", "attempt", "status", "exit_code", "tests", "duration_seconds")})
@@ -313,17 +373,28 @@ class Pipeline:
         calls = tool_calls if tool_calls is not None else []
         before_runs = len(state.test_runs)
         outcome = run_validation_loop(
-            workspace=state.workspace, coder=coder, debugger=debugger, run_tests=lambda a: self._recorded_tests(state, a),
-            plan=Plan(**state.plan), max_retries=self.max_retries,
-            on_event=lambda e: self._ev(state, f"loop_{e['type']}", {k: v for k, v in e.items() if k != "type"}))
+            workspace=state.workspace,
+            coder=coder,
+            debugger=debugger,
+            run_tests=lambda attempt: self._recorded_tests(state, attempt),
+            plan=Plan(**state.plan),
+            max_retries=self.max_retries,
+            on_event=lambda e: self._ev(state, f"loop_{e['type']}", {k: v for k, v in e.items() if k != "type"}),
+        )
         state.retries_used += outcome.retries_used
         for r in state.test_runs[before_runs:]:
             calls.append({"tool": "docker.run_tests", "status": r["status"], "duration_seconds": r["duration_seconds"], "detail": f"attempt={r['attempt']} exit={r['exit_code']} tests={r['tests']}"})
-        for a in outcome.attempts:
-            if a.diagnosis is not None:
-                d = a.diagnosis
-                state.diagnoses.append({"category": d.category, "root_cause": d.root_cause, "instructions": d.instructions,
-                                        "files": d.files_to_inspect, "used_llm": d.used_llm, "repeated": d.repeated_failure})
+        for attempt in outcome.attempts:
+            if attempt.diagnosis is not None:
+                d = attempt.diagnosis
+                state.diagnoses.append({
+                    "category": d.category,
+                    "root_cause": d.root_cause,
+                    "instructions": d.instructions,
+                    "files": d.files_to_inspect,
+                    "used_llm": d.used_llm,
+                    "repeated": d.repeated_failure,
+                })
         status = LOOP_TO_STATUS[outcome.status]
         if status:
             raise StageFailure(status, f"validation loop ended: {outcome.status}")
@@ -337,13 +408,27 @@ class Pipeline:
             t0 = time.monotonic()
             diff = get_git_diff(state.workspace)
             last = state.test_runs[-1]
-            report = reviewer.review(state.workspace, state.issue["title"], state.issue["body"], plan, diff,
-                                     {"status": last["status"], "exit_code": last["exit_code"], "tests": last["tests"]}, last["output_tail"])
-            state.diff, state.review, state.review_rounds = diff, report.to_dict(), rnd
+            report = reviewer.review(
+                state.workspace,
+                state.issue["title"],
+                state.issue["body"],
+                plan,
+                diff,
+                {"status": last["status"], "exit_code": last["exit_code"], "tests": last["tests"]},
+                last["output_tail"],
+            )
+            state.diff = diff
+            state.review = report.to_dict()
+            state.review_rounds = rnd
             state.reviewed_hash = workspace_fingerprint(state.workspace)
             calls.append({"tool": "reviewer.review", "status": "approved" if report.approved else "rejected", "duration_seconds": round(time.monotonic() - t0, 3), "detail": f"round {rnd + 1}: {report.review_summary[:80]}"})
-            self._ev(state, "review_finished", {"approved": report.approved, "round": rnd, "issues": report.issues_found,
-                                                "security": report.security_concerns, "missing_tests": report.missing_tests})
+            self._ev(state, "review_finished", {
+                "approved": report.approved,
+                "round": rnd,
+                "issues": report.issues_found,
+                "security": report.security_concerns,
+                "missing_tests": report.missing_tests,
+            })
             self._save(state)
             if report.approved:
                 return f"Approved in round {rnd + 1} ({len(diff['files'])} files, {diff['changed_lines']} changed lines)"
@@ -376,15 +461,15 @@ class Pipeline:
             return f"Test status={last.get('status', 'n/a')}"
         return step
 
-    # ------------------------------------------------------------ engine
     def run_step(self, run_id: str, step: str) -> str:
-        """Run ONE step, persist, return the resulting status ('running' means: continue)."""
+        """Execute a single workflow step, persist state, and return the resulting run status."""
         state = self.load(run_id)
         if not state.started_at:
             state.started_at = _utc_now()
         if state.status in ("queued", "running"):
             state.status = "running"
         state.phase = step
+
         planner, coder, debugger, reviewer, meter = self._agents(state)
         before_in, before_out, before_calls = meter.input_tokens, meter.output_tokens, meter.calls
         before_unreported = meter.unreported_calls
@@ -407,6 +492,7 @@ class Pipeline:
         state.stages.append(stage_rec)
         self._ev(state, "stage_started", {"step": step, "agent": stage_rec["agent"], "attempt": stage_rec["attempt"]})
         self._save(state)
+
         try:
             if step == "acquire":
                 stage_rec["output_summary"] = self._step_acquire(state, tool_calls)
@@ -422,21 +508,26 @@ class Pipeline:
                 stage_rec["output_summary"] = self._validate(state, coder, debugger, tool_calls)
             elif step == "review":
                 stage_rec["output_summary"] = self._step_review(state, coder, debugger, reviewer, tool_calls)
-                state.status, state.phase = "awaiting_approval", "approval"
+                state.status = "awaiting_approval"
+                state.phase = "approval"
                 stage_rec["status"] = "completed"
                 self._ev(state, "awaiting_approval", {"files": [f["path"] for f in state.diff["files"]], "branch": state.branch})
             else:
                 raise ValueError(f"unknown step {step}")
             if stage_rec["status"] == "running":
                 stage_rec["status"] = "completed"
-        except StageFailure as f:
-            state.status, state.error = f.status, f.message
-            stage_rec["status"], stage_rec["error"] = "stopped", f.message
-            self._ev(state, "run_stopped", {"status": f.status, "reason": f.message})
+        except StageFailure as failure:
+            state.status = failure.status
+            state.error = failure.message
+            stage_rec["status"] = "stopped"
+            stage_rec["error"] = failure.message
+            self._ev(state, "run_stopped", {"status": failure.status, "reason": failure.message})
         except Exception as exc:
             logger.error("run %s failed in %s: %s", run_id, step, type(exc).__name__)
-            state.status, state.error = "failed", self._safe(f"{type(exc).__name__}: {exc}")
-            stage_rec["status"], stage_rec["error"] = "failed", state.error
+            state.status = "failed"
+            state.error = self._safe(f"{type(exc).__name__}: {exc}")
+            stage_rec["status"] = "failed"
+            stage_rec["error"] = state.error
             self._ev(state, "run_failed", {"step": step, "error": state.error})
         finally:
             stage_rec["finished_at"] = _utc_now()
@@ -452,8 +543,11 @@ class Pipeline:
                 state.finished_at = stage_rec["finished_at"]
                 state.duration_seconds = _elapsed(state.started_at, state.finished_at)
             self._ev(state, "stage_finished", {
-                "step": step, "agent": stage_rec["agent"], "status": stage_rec["status"],
-                "duration_seconds": stage_rec["duration_seconds"], "output_summary": stage_rec["output_summary"],
+                "step": step,
+                "agent": stage_rec["agent"],
+                "status": stage_rec["status"],
+                "duration_seconds": stage_rec["duration_seconds"],
+                "output_summary": stage_rec["output_summary"],
                 "error": stage_rec["error"],
             })
             self._save(state)
@@ -462,10 +556,11 @@ class Pipeline:
     def _run_sequence(self, run_id: str, start_step: str = "acquire", *, thread_id: str | None = None) -> str:
         if self.workflow_engine == "langgraph":
             from app.orchestration.langgraph_graph import build_graph
+
             graph = build_graph(self, checkpointer=self._checkpointer, start_step=start_step)
-            tid = thread_id or run_id
-            graph.invoke({"run_id": run_id}, config={"configurable": {"thread_id": tid}})
+            graph.invoke({"run_id": run_id}, config={"configurable": {"thread_id": thread_id or run_id}})
             return self.load(run_id).status
+
         status = "running"
         start_idx = STEPS.index(start_step) if start_step in STEPS else 0
         for step in STEPS[start_idx:]:
@@ -475,7 +570,7 @@ class Pipeline:
         return status
 
     def execute(self, run_id: str) -> str:
-        """Run all steps up to (and stopping at) human approval. Never publishes anything."""
+        """Run the workflow up to the human approval gate."""
         state = self.load(run_id)
         if not state.started_at:
             state.started_at = _utc_now()
@@ -524,11 +619,10 @@ class Pipeline:
         return self._run_sequence(run_id, start_step, thread_id=f"{run_id}-resume-{uuid.uuid4().hex[:6]}")
 
     def resume(self, run_id: str) -> str:
-        """Resume a failed/stopped run from the earliest safe step without duplicating completed work."""
+        """Resume a failed or stopped run from the earliest safe step."""
         start_step = self.prepare_resume(run_id)
         return self.resume_from(run_id, start_step)
 
-    # ------------------------------------------------------------ human approval
     def reject(self, run_id: str, actor: str, reason: str = "") -> RunState:
         with self._lock(run_id):
             state = self.load(run_id)
@@ -540,17 +634,26 @@ class Pipeline:
             state.finished_at = now
             state.duration_seconds = _elapsed(state.started_at, now)
             state.stages.append({
-                "seq": len(state.stages), "step": "publish", "agent": STAGE_AGENTS["publish"], "status": "stopped",
-                "attempt": 1, "started_at": now, "finished_at": now, "duration_seconds": 0.0,
-                "input_summary": f"Human decision by {actor}", "output_summary": f"Rejected{f': {reason}' if reason else ''}",
-                "tool_calls": [], "tokens": {"input": 0, "output": 0, "calls": 0, "complete": True}, "error": "",
+                "seq": len(state.stages),
+                "step": "publish",
+                "agent": STAGE_AGENTS["publish"],
+                "status": "stopped",
+                "attempt": 1,
+                "started_at": now,
+                "finished_at": now,
+                "duration_seconds": 0.0,
+                "input_summary": f"Human decision by {actor}",
+                "output_summary": f"Rejected{f': {reason}' if reason else ''}",
+                "tool_calls": [],
+                "tokens": {"input": 0, "output": 0, "calls": 0, "complete": True},
+                "error": "",
             })
             self._ev(state, "rejected_by_user", {"actor": actor, "reason": reason})
             self._save(state)
             return state
 
     def approve(self, run_id: str, actor: str) -> RunState:
-        """The ONLY way a branch is pushed or a PR is opened. Re-verifies everything server-side."""
+        """Commit, push the branch, and open a PR after re-verifying tests, review, and workspace hash."""
         with self._lock(run_id):
             state = self.load(run_id)
             if state.status not in ("awaiting_approval", "publish_failed"):
@@ -562,16 +665,25 @@ class Pipeline:
                 raise ApprovalError("the Reviewer did not approve; refusing to publish")
             if not state.reviewed_hash or workspace_fingerprint(state.workspace) != state.reviewed_hash:
                 raise ApprovalError("the workspace changed after review; refusing to publish unreviewed code")
+
             self.store.add_approval(run_id, "approved", actor, "", state.reviewed_hash)
             self._ev(state, "approved_by_user", {"actor": actor})
             started_at = _utc_now()
             tool_calls: list = []
             stage_rec = {
-                "seq": len(state.stages), "step": "publish", "agent": STAGE_AGENTS["publish"], "status": "running",
+                "seq": len(state.stages),
+                "step": "publish",
+                "agent": STAGE_AGENTS["publish"],
+                "status": "running",
                 "attempt": 1 + sum(1 for st in state.stages if st.get("step") == "publish"),
-                "started_at": started_at, "finished_at": "", "duration_seconds": None,
-                "input_summary": f"Approved by {actor}; branch {state.branch}", "output_summary": "",
-                "tool_calls": tool_calls, "tokens": {"input": 0, "output": 0, "calls": 0, "complete": True}, "error": "",
+                "started_at": started_at,
+                "finished_at": "",
+                "duration_seconds": None,
+                "input_summary": f"Approved by {actor}; branch {state.branch}",
+                "output_summary": "",
+                "tool_calls": tool_calls,
+                "tokens": {"input": 0, "output": 0, "calls": 0, "complete": True},
+                "error": "",
             }
             state.stages.append(stage_rec)
             try:
@@ -579,27 +691,39 @@ class Pipeline:
                     t0 = time.monotonic()
                     stage_changes(state.workspace, [f["path"] for f in state.diff["files"]])
                     title = state.issue["title"]
-                    state.commit_sha = commit_changes(
-                        state.workspace, f"fix: {title}\n\nResolves #{state.issue_number}\n\nGenerated by DevPilot (run {run_id}); approved by {actor}.")["sha"]
+                    commit_msg = f"fix: {title}\n\nResolves #{state.issue_number}\n\nGenerated by DevPilot (run {run_id}); approved by {actor}."
+                    state.commit_sha = commit_changes(state.workspace, commit_msg)["sha"]
                     tool_calls.append({"tool": "git.commit", "status": "ok", "duration_seconds": round(time.monotonic() - t0, 3), "detail": state.commit_sha[:8]})
                     self._ev(state, "committed", {"sha": state.commit_sha})
+
                 t1 = time.monotonic()
                 self.push(state.workspace, state.branch, token=self.token or None)
                 tool_calls.append({"tool": "git.push_branch", "status": "ok", "duration_seconds": round(time.monotonic() - t1, 3), "detail": state.branch})
                 self._ev(state, "branch_pushed", {"branch": state.branch})
+
                 t2 = time.monotonic()
-                pr = create_pull_request(self.github, state.owner, state.repo, title=f"DevPilot: {state.issue['title']}"[:120],
-                                         body=self._pr_body(state, actor), head=state.branch, base=state.default_branch)
+                pr = create_pull_request(
+                    self.github,
+                    state.owner,
+                    state.repo,
+                    title=f"DevPilot: {state.issue['title']}"[:120],
+                    body=self._pr_body(state, actor),
+                    head=state.branch,
+                    base=state.default_branch,
+                )
                 tool_calls.append({"tool": "github.create_pull_request", "status": "ok", "duration_seconds": round(time.monotonic() - t2, 3), "detail": f"PR #{pr['number']}"})
                 state.pr = pr
                 self.store.add_pull_request(run_id, pr["number"], pr["html_url"], state.branch)
-                state.status, state.error = "completed", ""
+                state.status = "completed"
+                state.error = ""
                 stage_rec["status"] = "completed"
                 stage_rec["output_summary"] = f"Opened PR #{pr['number']}"
                 self._ev(state, "pull_request_created", {"url": pr["html_url"], "number": pr["number"], "created": pr["created"]})
             except Exception as exc:
-                state.status, state.error = "publish_failed", self._safe(f"{type(exc).__name__}: {exc}")
-                stage_rec["status"], stage_rec["error"] = "failed", state.error
+                state.status = "publish_failed"
+                state.error = self._safe(f"{type(exc).__name__}: {exc}")
+                stage_rec["status"] = "failed"
+                stage_rec["error"] = state.error
                 self._ev(state, "publish_failed", {"error": state.error})
             finally:
                 stage_rec["finished_at"] = _utc_now()
@@ -612,10 +736,25 @@ class Pipeline:
 
     @staticmethod
     def _pr_body(state: RunState, actor: str) -> str:
-        last, plan, rv = state.test_runs[-1], state.plan, state.review
+        last = state.test_runs[-1]
+        plan = state.plan
+        review = state.review
         return "\n".join([
-            f"Resolves #{state.issue_number}", "", "## Summary", plan.get("issue_summary", ""), "", "## Root cause", plan.get("root_cause", ""), "",
-            "## Changes", *[f"- `{f['path']}` ({f['status']}, +{f['additions']}/-{f['deletions']})" for f in state.diff["files"]], "",
-            "## Verification", f"- Tests (sandboxed Docker run): **{last['status']}**, counts: {last['tests']}",
-            f"- Retries used: {state.retries_used}", f"- Independent review: {'approved' if rv.get('approved') else 'rejected'} - {rv.get('review_summary', '')}", "",
-            f"_Generated by DevPilot (run `{state.run_id}`). Human-approved by {actor} before this PR was opened._"])
+            f"Resolves #{state.issue_number}",
+            "",
+            "## Summary",
+            plan.get("issue_summary", ""),
+            "",
+            "## Root cause",
+            plan.get("root_cause", ""),
+            "",
+            "## Changes",
+            *[f"- `{f['path']}` ({f['status']}, +{f['additions']}/-{f['deletions']})" for f in state.diff["files"]],
+            "",
+            "## Verification",
+            f"- Tests (sandboxed Docker run): **{last['status']}**, counts: {last['tests']}",
+            f"- Retries used: {state.retries_used}",
+            f"- Independent review: {'approved' if review.get('approved') else 'rejected'} - {review.get('review_summary', '')}",
+            "",
+            f"_Generated by DevPilot (run `{state.run_id}`). Human-approved by {actor} before this PR was opened._",
+        ])

@@ -58,7 +58,6 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: { co
 
   return (
     <>
-      {/* Desktop: sticky, collapsible */}
       <aside className={cn("sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-300 ease-out lg:flex", collapsed ? "w-[4.5rem]" : "w-64")}>
         <div className={cn("flex h-14 items-center border-b border-line", collapsed ? "justify-center" : "px-5")}><Logo collapsed={collapsed} /></div>
         <div className="flex-1 overflow-y-auto overflow-x-hidden"><NavList collapsed={collapsed} /></div>
@@ -72,7 +71,6 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: { co
         </div>
       </aside>
 
-      {/* Mobile: slide-over drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-[80] lg:hidden">
           <div className="absolute inset-0 animate-fade-in bg-black/60" onClick={onMobileClose} aria-hidden />

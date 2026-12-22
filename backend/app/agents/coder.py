@@ -1,7 +1,4 @@
-"""Coder agent: applies minimal edits through the controlled file tools.
-
-The Coder ALWAYS works from the latest on-disk file contents (never from vector-store text), applies edits
-atomically, and gets one corrected retry when an edit does not apply."""
+"""Coder agent applying targeted edits to live workspace files."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -36,7 +33,9 @@ class CoderResult:
 
 class CoderAgent:
     def __init__(self, llm: LLMProvider, ctx: ContextProvider, max_files: int = 8):
-        self.llm, self.ctx, self.max_files = llm, ctx, max_files
+        self.llm = llm
+        self.ctx = ctx
+        self.max_files = max_files
 
     def _files_to_read(self, task) -> list:
         paths = []
@@ -45,8 +44,8 @@ class CoderAgent:
         if task.diagnosis is not None:
             paths += list(task.diagnosis.files_to_inspect)
         query = (task.diagnosis.root_cause + " " + task.diagnosis.instructions) if task.diagnosis else (task.plan.issue_summary if task.plan else "")
-        if query.strip():   # RAG widens the candidate set; contents are still re-read live below
-            paths += [i.file_path for i in self.ctx.retrieve(task.workspace, query[:300], "", top_k=4)]
+        if query.strip():
+            paths += [item.file_path for item in self.ctx.retrieve(task.workspace, query[:300], "", top_k=4)]
         return paths
 
     def apply(self, task) -> CoderResult:

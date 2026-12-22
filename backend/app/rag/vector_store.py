@@ -1,9 +1,7 @@
-"""VectorStore interface. Production implementation: app/rag/pgvector_store.py (PostgreSQL + pgvector)."""
+"""VectorStore protocol implemented by PgVectorStore and InMemoryVectorStore."""
 from __future__ import annotations
 
 from typing import Protocol
-
-from app.rag.models import SearchHit, VectorStoreError
 
 
 class VectorStore(Protocol):

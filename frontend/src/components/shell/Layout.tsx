@@ -36,7 +36,7 @@ export default function Layout() {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  // Keep the key stable across run sub-tabs (/runs/:id/*) so the live SSE stream is not torn down on tab switches.
+  // Keep key stable across /runs/:id/* sub-tabs so the live SSE stream stays connected.
   const pageKey = pathname.split("/").slice(0, 3).join("/");
 
   return (

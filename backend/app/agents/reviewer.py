@@ -1,7 +1,4 @@
-"""Reviewer agent. Logically independent from the Coder: it never sees the Coder's own summary or claims,
-only the original issue, the Planner's acceptance criteria, the ACTUAL git diff and the ACTUAL test results.
-
-Approval = (deterministic backend checks pass) AND (LLM approves). The LLM can only make the verdict stricter."""
+"""Independent reviewer agent combining deterministic backend checks and LLM code review."""
 from __future__ import annotations
 
 import re
@@ -49,66 +46,99 @@ class ReviewReport:
 
 
 def added_text(diff: str) -> str:
-    return "\n".join(l[1:] for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++"))
+    return "\n".join(line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
 
 
-def static_review(diff: dict, test_status: dict, plan_files: list, require_tests: bool = True, max_changed_lines: int = 400) -> dict:
+def static_review(
+    diff: dict,
+    test_status: dict,
+    plan_files: list,
+    require_tests: bool = True,
+    max_changed_lines: int = 400,
+) -> dict:
     issues, security, missing = [], [], []
     files = diff["files"]
     checks = {}
+
     checks["tests_passed"] = test_status.get("status") == "passed" and (test_status.get("exit_code") == 0)
     if not checks["tests_passed"]:
         issues.append(f"tests have not passed (status={test_status.get('status')!r}, exit_code={test_status.get('exit_code')!r})")
+
     checks["has_changes"] = bool(files)
     if not files:
         issues.append("the diff is empty")
+
     protected = [f["path"] for f in files if is_protected(f["path"])]
     checks["no_protected_files"] = not protected
     security += [f"modifies protected file: {p}" for p in protected]
+
     added = added_text(diff["diff"])
     checks["no_secrets"] = not contains_secret(added)
     if not checks["no_secrets"]:
         security.append("added lines contain what looks like a secret/credential")
+
     hits = [label for rx, label in DANGEROUS if rx.search(added)]
     checks["no_dangerous_patterns"] = not hits
     security += [f"added code contains {h}" for h in hits]
+
     allowed = set(plan_files)
     unrelated = [f["path"] for f in files if f["path"] not in allowed and not _is_test_path(f["path"])]
     checks["no_unrelated_files"] = not unrelated
     issues += [f"unrelated modification (not in the plan): {p}" for p in unrelated]
+
     deleted = [f["path"] for f in files if f["status"] == "deleted" and f["path"] not in allowed]
     checks["no_unplanned_deletions"] = not deleted
     issues += [f"deletes a file that is not part of the plan: {p}" for p in deleted]
+
     checks["size_ok"] = diff["changed_lines"] <= max_changed_lines and not diff["truncated"]
     if not checks["size_ok"]:
         issues.append(f"change is too large to review safely ({diff['changed_lines']} lines)")
+
     checks["tests_added"] = (not require_tests) or any(_is_test_path(f["path"]) for f in files)
     if not checks["tests_added"]:
         missing.append("no unit test was added or updated")
-    return {"issues": issues, "security": security, "missing_tests": missing, "checks": checks,
-            "ok": all(checks.values())}
+
+    return {"issues": issues, "security": security, "missing_tests": missing, "checks": checks, "ok": all(checks.values())}
 
 
 class ReviewerAgent:
     def __init__(self, llm: LLMProvider, ctx: ContextProvider, require_tests: bool = True):
-        self.llm, self.ctx, self.require_tests = llm, ctx, require_tests
+        self.llm = llm
+        self.ctx = ctx
+        self.require_tests = require_tests
 
-    def review(self, workspace, issue_title: str, issue_body: str, plan, diff: dict, test_status: dict, test_tail: str = "") -> ReviewReport:
-        st = static_review(diff, test_status, list(plan.relevant_files) + [c["file"] for c in plan.proposed_changes], self.require_tests)
+    def review(
+        self,
+        workspace,
+        issue_title: str,
+        issue_body: str,
+        plan,
+        diff: dict,
+        test_status: dict,
+        test_tail: str = "",
+    ) -> ReviewReport:
+        plan_files = list(plan.relevant_files) + [c["file"] for c in plan.proposed_changes]
+        static = static_review(diff, test_status, plan_files, self.require_tests)
         names = " ".join(f["path"] for f in diff["files"])
         items = self.ctx.retrieve(workspace, f"{issue_title} {names}", "", top_k=4)
         surrounding = "\n\n".join(f"### {i.citation}\n{i.text[:1200]}" for i in items) or "(none)"
+
         prompt = "\n\n".join([
             fence("issue", f"Title: {issue_title}\n{issue_body[:4000]}"),
             "Acceptance criteria (from the Planner):\n" + "\n".join(f"- {c}" for c in plan.acceptance_criteria),
             fence("diff", diff["diff"][:60_000]),
             fence("test_results", f"status={test_status.get('status')} exit_code={test_status.get('exit_code')} counts={test_status.get('tests')}\n{test_tail[-1500:]}"),
             fence("surrounding_code", surrounding),
-            "Automated checks already run by the backend (you cannot override them): " + str(st["checks"]),
+            "Automated checks already run by the backend (you cannot override them): " + str(static["checks"]),
         ])
         llm = ask_json(self.llm, SYSTEM, prompt, parse_review)
-        approved = st["ok"] and llm.approved and not st["security"] and not llm.security_concerns
+        approved = static["ok"] and llm.approved and not static["security"] and not llm.security_concerns
         return ReviewReport(
-            approved, [*st["issues"], *llm.issues_found], [*st["security"], *llm.security_concerns],
-            [*st["missing_tests"], *llm.missing_tests],
-            llm.review_summary or ("approved" if approved else "rejected"), llm.approved, st["checks"])
+            approved,
+            [*static["issues"], *llm.issues_found],
+            [*static["security"], *llm.security_concerns],
+            [*static["missing_tests"], *llm.missing_tests],
+            llm.review_summary or ("approved" if approved else "rejected"),
+            llm.approved,
+            static["checks"],
+        )
