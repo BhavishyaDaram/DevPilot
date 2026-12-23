@@ -9,4 +9,4 @@ COPY app ./app
 COPY migrations ./migrations
 RUN useradd -m appuser
 USER appuser
-CMD ["uvicorn", "app.main:app_factory", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "python -m app.database.migrate && uvicorn app.main:app_factory --factory --host 0.0.0.0 --port ${PORT:-8000}"]
