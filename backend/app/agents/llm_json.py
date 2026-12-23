@@ -46,5 +46,8 @@ def ask_json(llm: LLMProvider, system: str, prompt: str, parser: Callable[[dict]
 
 
 def fence(tag: str, content: str) -> str:
-    """Wrap untrusted content in XML-like tags and escape any closing tag inside it."""
-    return f"<{tag}>\n{content.replace(f'</{tag}', f'<\\/{tag}')}\n</{tag}>"
+    safe_content = content.replace(
+        f"</{tag}>",
+        f"<\\/{tag}>"
+    )
+    return f"<{tag}>\n{safe_content}\n</{tag}>"
