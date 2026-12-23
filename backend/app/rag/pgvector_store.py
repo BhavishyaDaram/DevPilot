@@ -28,6 +28,15 @@ FILTERABLE = {
     "class_name",
     "content_hash",
 }
+INTEGER_COLUMNS = {"start_line", "end_line"}
+
+
+def column_value(key: str, metadata: dict):
+    """Missing integers become NULL; missing text becomes ''."""
+    value = metadata.get(key)
+    if key in INTEGER_COLUMNS:
+        return None if value in (None, "") else int(value)
+    return "" if value is None else value
 
 
 def vector_literal(v: list) -> str:
@@ -101,7 +110,13 @@ class PgVectorStore:
         for i, d, e, m in zip(ids, documents, embeddings, metadatas):
             if len(e) != VECTOR_DIM:
                 raise VectorStoreError(f"embedding has {len(e)} dims, expected {VECTOR_DIM}")
-            rows.append((int(repo_id), i, *[("" if m.get(k) is None else m.get(k)) for k in META_COLUMNS], d, vector_literal(e)))
+            rows.append((
+                int(repo_id),
+                i,
+                *[column_value(k, m) for k in META_COLUMNS],
+                d,
+                vector_literal(e),
+            ))
         if not rows:
             return
         cols = ", ".join(META_COLUMNS)
@@ -128,7 +143,7 @@ class PgVectorStore:
             SearchHit(
                 r["id"],
                 r["content"],
-                {"repository_id": r["repository_id"], **{k: r[k] for k in META_COLUMNS}},
+                {"repository_id": r["repository_id"], **{k: "" if r[k] is None else r[k] for k in META_COLUMNS}},
                 float(r["distance"]),
             )
             for r in rows
