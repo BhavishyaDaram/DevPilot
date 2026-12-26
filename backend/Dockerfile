@@ -8,5 +8,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY migrations ./migrations
 RUN useradd -m appuser
+RUN mkdir -p /app/data && chown -R appuser:appuser /app/data
 USER appuser
 CMD ["sh", "-c", "python -m app.database.migrate && uvicorn app.main:app_factory --factory --host 0.0.0.0 --port ${PORT:-8000}"]
