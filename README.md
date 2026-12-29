@@ -242,5 +242,3 @@ Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs` w
 - **Repositories & RAG**: `GET/POST /api/repositories`, `GET/DELETE /api/repositories/{repo_id}`, `GET /api/repositories/{repo_id}/issues`, `POST /api/repositories/{repo_id}/index`, `GET /api/repositories/{repo_id}/search`
 - **Runs & Approval**: `POST /api/runs`, `POST /api/runs/{run_id}/resume`, `GET /api/runs`, `GET /api/runs/{run_id}`, `GET /api/runs/{run_id}/events`, `GET /api/runs/{run_id}/stream` (SSE), `POST /api/runs/{run_id}/approve`, `POST /api/runs/{run_id}/reject`, `GET /api/pull-requests`
 - **Evaluation & Settings**: `GET /api/evaluation/reports`, `GET /api/evaluation/reports/{name}`, `GET /api/settings`
-
-Additional reference notes are in [docs/architecture.md](docs/architecture.md), [docs/api.md](docs/api.md), [docs/evaluation.md](docs/evaluation.md), and [docs/security.md](docs/security.md).
